@@ -1,0 +1,160 @@
+{
+  "apres_college": [
+    {
+      "id": "tronc_commun_scientifique",
+      "nom": "Tronc commun scientifique",
+      "poids": {
+        "mathematiques": 0.35,
+        "physique": 0.30,
+        "svt": 0.20,
+        "francais": 0.15
+      },
+      "interets": {
+        "science": 0.6,
+        "tech": 0.4
+      }
+    },
+    {
+      "id": "tronc_commun_lettres",
+      "nom": "Tronc commun lettres et sciences humaines",
+      "poids": {
+        "arabe": 0.30,
+        "francais": 0.30,
+        "histoire_geo": 0.25,
+        "anglais": 0.15
+      },
+      "interets": {
+        "langues": 0.6,
+        "societe": 0.4
+      }
+    },
+    {
+      "id": "tronc_commun_technologique",
+      "nom": "Tronc commun technologique",
+      "poids": {
+        "mathematiques": 0.30,
+        "physique": 0.30,
+        "technologie": 0.25,
+        "informatique": 0.15
+      },
+      "interets": {
+        "tech": 0.7,
+        "creativite": 0.3
+      }
+    }
+  ],
+  "apres_tronc_commun": [
+    {
+      "id": "sciences_maths",
+      "nom": "Sciences mathématiques",
+      "poids": {
+        "mathematiques": 0.50,
+        "physique": 0.35,
+        "informatique": 0.15
+      },
+      "interets": {
+        "science": 0.6,
+        "tech": 0.4
+      }
+    },
+    {
+      "id": "sciences_experimentales",
+      "nom": "Sciences expérimentales",
+      "poids": {
+        "physique": 0.35,
+        "svt": 0.35,
+        "mathematiques": 0.30
+      },
+      "interets": {
+        "science": 0.7,
+        "sante": 0.3
+      }
+    },
+    {
+      "id": "sciences_economiques_gestion",
+      "nom": "Sciences économiques et gestion",
+      "poids": {
+        "mathematiques": 0.35,
+        "economie": 0.30,
+        "francais": 0.20,
+        "histoire_geo": 0.15
+      },
+      "interets": {
+        "commerce": 0.7,
+        "societe": 0.3
+      }
+    },
+    {
+      "id": "sciences_technologies_electriques",
+      "nom": "Sciences et technologies électriques",
+      "poids": {
+        "physique": 0.40,
+        "mathematiques": 0.35,
+        "technologie": 0.25
+      },
+      "interets": {
+        "tech": 0.7,
+        "science": 0.3
+      }
+    },
+    {
+      "id": "sciences_technologies_mecaniques",
+      "nom": "Sciences et technologies mécaniques",
+      "poids": {
+        "physique": 0.40,
+        "mathematiques": 0.35,
+        "technologie": 0.25
+      },
+      "interets": {
+        "tech": 0.6,
+        "creativite": 0.4
+      }
+    },
+    {
+      "id": "lettres_sciences_humaines",
+      "nom": "Lettres et sciences humaines",
+      "poids": {
+        "francais": 0.30,
+        "arabe": 0.30,
+        "histoire_geo": 0.25,
+        "anglais": 0.15
+      },
+      "interets": {
+        "langues": 0.6,
+        "societe": 0.4
+      }
+    }
+  ],
+  "options_2bac": [
+    {
+      "id": "sciences_physiques",
+      "nom": "Sciences physiques",
+      "filiere_parent": "sciences_experimentales"
+    },
+    {
+      "id": "svt",
+      "nom": "Sciences de la vie et de la Terre",
+      "filiere_parent": "sciences_experimentales"
+    },
+    {
+      "id": "sciences_maths_a",
+      "nom": "Sciences mathématiques A",
+      "filiere_parent": "sciences_maths"
+    },
+    {
+      "id": "sciences_maths_b",
+      "nom": "Sciences mathématiques B",
+      "filiere_parent": "sciences_maths"
+    },
+    {
+      "id": "sciences_economiques",
+      "nom": "Sciences économiques",
+      "filiere_parent": "sciences_economiques_gestion"
+    },
+    {
+      "id": "gestion_comptable",
+      "nom": "Sciences de gestion comptable",
+      "filiere_parent": "sciences_economiques_gestion"
+    }
+  ]
+}

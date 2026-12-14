@@ -1,0 +1,75 @@
+
+[
+  {
+    "id": 1,
+    "nom": "Développeur informatique",
+    "filieres_associees": ["sciences_maths", "sciences_technologies_electriques"],
+    "competences": ["Python", "Java", "SQL"]
+  },
+  {
+    "id": 2,
+    "nom": "Ingénieur cybersécurité",
+    "filieres_associees": ["sciences_maths", "sciences_technologies_electriques", "sciences_technologies_mecaniques"],
+    "competences": ["Réseaux", "Linux", "Sécurité informatique"]
+  },
+  {
+    "id": 3,
+    "nom": "Ingénieur en intelligence artificielle",
+    "filieres_associees": ["sciences_maths"],
+    "competences": ["Python", "Mathématiques", "Machine Learning"]
+  },
+  {
+    "id": 4,
+    "nom": "Ingénieur en génie électrique",
+    "filieres_associees": ["sciences_technologies_electriques", "sciences_maths"],
+    "competences": ["Électronique", "Électricité", "Automatisation"]
+  },
+  {
+    "id": 5,
+    "nom": "Ingénieur en génie civil",
+    "filieres_associees": ["sciences_maths", "sciences_technologies_mecaniques"],
+    "competences": ["Mathématiques", "Dessin technique", "Résistance des matériaux"]
+  },
+  {
+    "id": 6,
+    "nom": "Biologiste",
+    "filieres_associees": ["sciences_experimentales"],
+    "competences": ["Biologie", "Chimie", "Analyse scientifique"]
+  },
+  {
+    "id": 7,
+    "nom": "Gestionnaire d'entreprise",
+    "filieres_associees": ["sciences_economiques_gestion"],
+    "competences": ["Comptabilité", "Économie", "Gestion"]
+  },
+  {
+    "id": 8,
+    "nom": "Designer graphique",
+    "filieres_associees": ["lettres_sciences_humaines", "sciences_technologies_mecaniques"],
+    "competences": ["Design", "Créativité", "Communication visuelle"]
+  },
+  {
+    "id": 9,
+    "nom": "Développeur web",
+    "filieres_associees": ["sciences_maths", "sciences_technologies_electriques"],
+    "competences": ["HTML", "CSS", "JavaScript"]
+  },
+  {
+    "id": 10,
+    "nom": "Analyste en sécurité informatique",
+    "filieres_associees": ["sciences_maths", "sciences_technologies_electriques", "sciences_technologies_mecaniques"],
+    "competences": ["Linux", "Réseaux", "Analyse des vulnérabilités"]
+  },
+  {
+    "id": 11,
+    "nom": "Data scientist",
+    "filieres_associees": ["sciences_maths", "sciences_economiques_gestion"],
+    "competences": ["Python", "Statistiques", "Analyse de données"]
+  },
+  {
+    "id": 12,
+    "nom": "Ingénieur en automatisation",
+    "filieres_associees": ["sciences_technologies_electriques", "sciences_technologies_mecaniques", "sciences_maths"],
+    "competences": ["Automatisation", "Électronique", "Programmation"]
+  }
+]
