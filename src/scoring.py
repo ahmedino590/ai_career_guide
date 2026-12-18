@@ -5,11 +5,20 @@ from src.data_loader import (
     charger_options_2bac
 )
 
+
+# ==============================
+# CONSTANTES
+# ==============================
+
 SEUIL_ATTENTION = 11
 COUVERTURE_MINIMALE = 0.50
 
+SEUIL_NOTES_EXPLORATION = 0.75
+SEUIL_INTERETS_FAIBLES = 0.25
 
-# Intérêts détaillés attendus dans le questionnaire
+POIDS_INTERETS_CLASSIQUES = 0.80
+POIDS_PRIORITES = 0.20
+
 INTERETS_DETAILS = {
     "programmation",
     "cybersecurite",
@@ -22,6 +31,41 @@ INTERETS_DETAILS = {
     "societe"
 }
 
+CORRESPONDANCES_INTERETS = {
+    "programmation": "tech",
+    "cybersecurite": "tech",
+    "electronique": "tech",
+    "sciences": "science",
+    "sante": "sante",
+    "commerce": "commerce",
+    "langues": "langues",
+    "creativite": "creativite",
+    "societe": "societe"
+}
+
+# Correspondances détaillées pour les filières après le collège.
+# Ces critères sont indicatifs et pourront être affinés.
+INTERETS_PAR_FILIERE_COLLEGE = {
+    "tronc_commun_scientifique": {
+        "sciences",
+        "sante"
+    },
+    "tronc_commun_technologique": {
+        "programmation",
+        "cybersecurite",
+        "electronique",
+        "creativite"
+    },
+    "tronc_commun_lettres": {
+        "langues",
+        "societe"
+    }
+}
+
+
+# ==============================
+# VERIFICATION DES DONNEES
+# ==============================
 
 def verifier_donnees(notes, interets):
     """Vérifie que les notes et les intérêts sont valides."""
@@ -45,23 +89,46 @@ def verifier_donnees(notes, interets):
             )
 
 
+def verifier_priorites(priorites):
+    """Vérifie la liste des domaines préférés."""
+
+    if priorites is None:
+        return
+
+    if not isinstance(priorites, (list, tuple)):
+        raise ValueError("Les priorités doivent être une liste.")
+
+    if len(priorites) > len(INTERETS_DETAILS):
+        raise ValueError("Trop de priorités fournies.")
+
+    if len(set(priorites)) != len(priorites):
+        raise ValueError("Les priorités ne doivent pas être répétées.")
+
+    for categorie in priorites:
+        if categorie not in INTERETS_DETAILS:
+            raise ValueError(
+                f"Priorité inconnue : {categorie}."
+            )
+
+
+# ==============================
+# CONVERSION DES INTERETS
+# ==============================
+
 def convertir_interets(interets):
     """
-    Convertit les intérêts détaillés en anciennes catégories
+    Convertit les intérêts détaillés en catégories
     utilisées dans filieres.json.
     """
 
-    # Compatibilité avec les anciennes catégories
     if not INTERETS_DETAILS.intersection(interets):
         return interets
 
     interets_convertis = {}
 
-    # Science
     if "sciences" in interets:
         interets_convertis["science"] = interets["sciences"]
 
-    # Technologie : moyenne des trois intérêts techniques disponibles
     valeurs_tech = [
         interets[categorie]
         for categorie in (
@@ -77,7 +144,6 @@ def convertir_interets(interets):
             sum(valeurs_tech) / len(valeurs_tech)
         )
 
-    # Catégories conservées directement
     correspondances = {
         "sante": "sante",
         "commerce": "commerce",
@@ -87,13 +153,80 @@ def convertir_interets(interets):
     }
 
     for ancienne_categorie, nouvelle_categorie in correspondances.items():
-        if nouvelle_categorie in interets:
-            interets_convertis[ancienne_categorie] = (
-                interets[nouvelle_categorie]
+        if ancienne_categorie in interets:
+            interets_convertis[nouvelle_categorie] = (
+                interets[ancienne_categorie]
             )
 
     return interets_convertis
 
+
+# ==============================
+# CALCUL DES PRIORITES
+# ==============================
+
+def calculer_score_priorites(filiere, priorites):
+    """
+    Calcule la correspondance entre les priorités de l'élève
+    et les intérêts d'une filière.
+
+    Première priorité : 100 %
+    Deuxième priorité : 75 %
+    Troisième priorité : 50 %
+    """
+
+    if not priorites:
+        return None
+
+    valeurs_priorites = {
+        categorie: 1 - rang / 4
+        for rang, categorie in enumerate(priorites)
+    }
+
+    # Calcul spécifique aux filières après le collège.
+    categories_college = INTERETS_PAR_FILIERE_COLLEGE.get(
+        filiere["id"]
+    )
+
+    if categories_college is not None:
+        valeurs = [
+            valeurs_priorites[categorie]
+            for categorie in categories_college
+            if categorie in valeurs_priorites
+        ]
+
+        if not valeurs:
+            return 0
+
+        return sum(valeurs) / len(valeurs)
+
+    # Ancien calcul conservé pour les filières du lycée.
+    score = 0
+    poids_total = 0
+
+    for categorie_filiere, poids in filiere["interets"].items():
+        valeur = 0
+
+        for categorie_eleve, valeur_priorite in valeurs_priorites.items():
+            categorie_convertie = CORRESPONDANCES_INTERETS[
+                categorie_eleve
+            ]
+
+            if categorie_convertie == categorie_filiere:
+                valeur = max(valeur, valeur_priorite)
+
+        score += poids * valeur
+        poids_total += poids
+
+    if poids_total == 0:
+        return None
+
+    return score / poids_total
+
+
+# ==============================
+# MOYENNE PONDEREE
+# ==============================
 
 def moyenne_ponderee(poids, valeurs, conversion):
     """Calcule une moyenne pondérée avec les données disponibles."""
@@ -114,7 +247,11 @@ def moyenne_ponderee(poids, valeurs, conversion):
     return total / poids_utilises, poids_utilises
 
 
-def calculer_score(filiere, notes, interets):
+# ==============================
+# CALCUL DU SCORE
+# ==============================
+
+def calculer_score(filiere, notes, interets, priorites=None):
     """Calcule le score d'adéquation d'une filière."""
 
     score_notes, couverture_notes = moyenne_ponderee(
@@ -123,17 +260,43 @@ def calculer_score(filiere, notes, interets):
         lambda note: note / 20
     )
 
-    score_interets, couverture_interets = moyenne_ponderee(
+    score_interets_classiques, couverture_interets = moyenne_ponderee(
         filiere["interets"],
         interets,
         lambda valeur: (valeur - 1) / 4
     )
+
+    score_priorites = calculer_score_priorites(
+        filiere,
+        priorites
+    )
+
+    # Combinaison des intérêts classiques et des priorités.
+    if (
+        score_interets_classiques is not None
+        and score_priorites is not None
+    ):
+        score_interets = (
+            POIDS_INTERETS_CLASSIQUES * score_interets_classiques
+            + POIDS_PRIORITES * score_priorites
+        )
+
+    elif score_interets_classiques is not None:
+        score_interets = score_interets_classiques
+
+    else:
+        score_interets = score_priorites
 
     scores_disponibles = [
         score
         for score in (score_notes, score_interets)
         if score is not None
     ]
+
+    # La couverture des priorités ne remplace pas
+    # les réponses classiques du questionnaire.
+    if score_priorites is not None and score_interets_classiques is None:
+        couverture_interets = 1
 
     couverture = (
         couverture_notes + couverture_interets
@@ -165,6 +328,8 @@ def calculer_score(filiere, notes, interets):
         "score": score_final,
         "score_notes": score_notes,
         "score_interets": score_interets,
+        "score_interets_classiques": score_interets_classiques,
+        "score_priorites": score_priorites,
         "couverture_notes": round(couverture_notes * 100),
         "couverture_interets": round(couverture_interets * 100),
         "couverture": round(couverture * 100),
@@ -173,13 +338,90 @@ def calculer_score(filiere, notes, interets):
     }
 
 
-def recommander(notes, interets, niveau="lycee", nombre=3):
+# ==============================
+# DETECTION DES PROFILS A EXPLORER
+# ==============================
+
+def detecter_profils_a_explorer(
+    notes,
+    interets,
+    niveau="lycee",
+    priorites=None
+):
+    """
+    Détecte les filières où les notes sont bonnes
+    mais les intérêts déclarés sont faibles.
+    """
+
+    notes = notes or {}
+    interets = interets or {}
+
+    verifier_donnees(notes, interets)
+    verifier_priorites(priorites)
+
+    interets = convertir_interets(interets)
+
+    if niveau == "college":
+        filieres = charger_orientation_college()
+
+    elif niveau == "lycee":
+        filieres = charger_orientation_lycee()
+
+    else:
+        raise ValueError("Niveau inconnu : college ou lycee.")
+
+    profils = []
+
+    for filiere in filieres:
+
+        resultat = calculer_score(
+            filiere,
+            notes,
+            interets,
+            priorites
+        )
+
+        notes_fortes = (
+            resultat["score_notes"] is not None
+            and resultat["score_notes"] >= SEUIL_NOTES_EXPLORATION
+        )
+
+        interets_faibles = (
+            resultat["score_interets"] is not None
+            and resultat["score_interets"] <= SEUIL_INTERETS_FAIBLES
+        )
+
+        if notes_fortes and interets_faibles:
+
+            resultat["message_exploration"] = (
+                "Tes résultats scolaires sont bons dans ce domaine, "
+                "mais ton intérêt déclaré est faible. "
+                "Découvre ce domaine avant de l'écarter."
+            )
+
+            profils.append(resultat)
+
+    return profils
+
+
+# ==============================
+# RECOMMANDATION DES FILIERES
+# ==============================
+
+def recommander(
+    notes,
+    interets,
+    niveau="lycee",
+    nombre=3,
+    priorites=None
+):
     """Classe les filières selon le profil de l'élève."""
 
     notes = notes or {}
     interets = interets or {}
 
     verifier_donnees(notes, interets)
+    verifier_priorites(priorites)
 
     if (
         not isinstance(nombre, int)
@@ -190,7 +432,6 @@ def recommander(notes, interets, niveau="lycee", nombre=3):
             "Le nombre de recommandations doit être positif."
         )
 
-    # Conversion des nouveaux intérêts détaillés
     interets = convertir_interets(interets)
 
     if niveau == "college":
@@ -200,7 +441,7 @@ def recommander(notes, interets, niveau="lycee", nombre=3):
         filieres = charger_orientation_lycee()
 
     elif niveau == "2bac":
-        filieres = charger_options_2bac()
+        charger_options_2bac()
 
         raise NotImplementedError(
             "Le calcul des options 2BAC sera ajouté ultérieurement."
@@ -212,16 +453,19 @@ def recommander(notes, interets, niveau="lycee", nombre=3):
         )
 
     resultats = [
-        calculer_score(filiere, notes, interets)
+        calculer_score(
+            filiere,
+            notes,
+            interets,
+            priorites
+        )
         for filiere in filieres
     ]
 
     resultats.sort(
         key=lambda resultat: (
             resultat["score"] is not None,
-            resultat["score"]
-            if resultat["score"] is not None
-            else -1
+            resultat["score"] if resultat["score"] is not None else -1
         ),
         reverse=True
     )

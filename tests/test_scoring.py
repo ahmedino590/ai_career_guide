@@ -92,3 +92,62 @@ def test_donnees_insuffisantes():
 
     assert sciences_economiques["score"] is None
     assert sciences_economiques["donnees_suffisantes"] is False
+
+
+# =================================
+# TESTS DES PRIORITES
+# =================================
+
+def test_une_priorite_valide():
+    resultats = recommander(
+        {},
+        {},
+        niveau="college",
+        priorites=["programmation"]
+    )
+
+    assert len(resultats) == 3
+
+    for resultat in resultats:
+        assert resultat["score_priorites"] is not None
+
+
+def test_trois_priorites_valides():
+    priorites = [
+        "programmation",
+        "cybersecurite",
+        "sciences"
+    ]
+
+    resultats = recommander(
+        {},
+        {},
+        niveau="college",
+        priorites=priorites
+    )
+
+    assert len(resultats) == 3
+    assert resultats[0]["score"] is not None
+
+
+def test_priorite_invalide():
+    with pytest.raises(ValueError):
+        recommander(
+            {},
+            {},
+            niveau="college",
+            priorites=["football"]
+        )
+
+
+def test_priorite_repetee():
+    with pytest.raises(ValueError):
+        recommander(
+            {},
+            {},
+            niveau="college",
+            priorites=[
+                "programmation",
+                "programmation"
+            ]
+        )

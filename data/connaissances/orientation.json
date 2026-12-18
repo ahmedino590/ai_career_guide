@@ -1,0 +1,19 @@
+
+[
+  {
+    "titre": "Orientation après le tronc commun au Maroc",
+    "contenu": "Au Maroc, après le tronc commun, les élèves choisissent une filière du baccalauréat en fonction de leurs résultats scolaires, de leurs intérêts et de leur projet d'études. Les possibilités et conditions doivent être vérifiées auprès des sources officielles.",
+    "source": null,
+    "type_source": "officielle",
+    "date_verification": null,
+    "statut": "a_verifier"
+  },
+  {
+    "titre": "Orientation et projet professionnel",
+    "contenu": "Un choix d'orientation doit tenir compte des matières appréciées par l'élève, de ses résultats, de ses compétences et des formations accessibles. Une recommandation informatique ne remplace pas les conseils d'un conseiller d'orientation.",
+    "source": null,
+    "type_source": "complementaire",
+    "date_verification": null,
+    "statut": "a_verifier"
+  }
+]

@@ -5,6 +5,25 @@ from pathlib import Path
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 
 
+# Correspondance indicative entre les troncs communs
+# du collège et les filières accessibles après le tronc commun.
+CORRESPONDANCE_COLLEGE_METIERS = {
+    "tronc_commun_scientifique": [
+        "sciences_maths",
+        "sciences_experimentales",
+    ],
+    "tronc_commun_technologique": [
+        "sciences_maths",
+        "sciences_technologies_electriques",
+        "sciences_technologies_mecaniques",
+    ],
+    "tronc_commun_lettres": [
+        "lettres_sciences_humaines",
+        "sciences_economiques_gestion",
+    ],
+}
+
+
 def charger_json(nom_fichier):
     chemin = DATA_DIR / nom_fichier
 
@@ -38,8 +57,18 @@ def charger_metiers():
 def charger_metiers_par_filiere(id_filiere):
     metiers = charger_metiers()
 
+    # Si c'est un tronc commun du collège,
+    # récupérer les filières correspondantes du lycée.
+    filieres_associees = CORRESPONDANCE_COLLEGE_METIERS.get(
+        id_filiere,
+        [id_filiere]
+    )
+
     return [
         metier
         for metier in metiers
-        if id_filiere in metier["filieres_associees"]
+        if any(
+            filiere in metier["filieres_associees"]
+            for filiere in filieres_associees
+        )
     ]
