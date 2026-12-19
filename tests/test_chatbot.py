@@ -1,4 +1,3 @@
-
 import pytest
 import src.chatbot as chatbot
 
@@ -26,7 +25,13 @@ def test_prompt_contient_titre_des_documents():
     )
 
     assert "Orientation après le tronc commun au Maroc" in prompt
-    assert "Orientation et projet professionnel" in prompt
+    assert "Fiche métier" in prompt
+
+
+def test_prompt_contient_la_fiche_du_metier_demande():
+    prompt = chatbot.construire_prompt("Que fait un data scientist ?")
+
+    assert "Fiche métier : Data scientist" in prompt
 
 
 def test_prompt_contient_profil_eleve():

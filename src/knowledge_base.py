@@ -1,4 +1,3 @@
-
 import json
 from datetime import date
 from typing import Any
@@ -8,6 +7,15 @@ from src.config import KNOWLEDGE_DIR
 
 TYPES_SOURCE_VALIDES = {"officielle", "complementaire"}
 STATUTS_VALIDES = {"verifiee", "a_verifier"}
+
+# Mots trop courants pour servir à la recherche d'un document
+MOTS_VIDES = {
+    "une", "des", "les", "que", "qui", "quoi", "est", "sont", "pour",
+    "dans", "avec", "sur", "par", "pas", "mon", "ton", "son", "mes",
+    "ses", "aux", "ces", "cet", "cette", "comment", "quel", "quelle",
+    "fait", "faire", "plus", "mais", "donc", "aussi", "parle", "moi",
+    "du", "de", "la", "le", "un", "et", "ou", "en",
+}
 
 
 def verifier_article(
@@ -124,7 +132,10 @@ def rechercher_connaissances(
     if not isinstance(limite, int) or isinstance(limite, bool) or limite <= 0:
         return []
 
-    mots_question = set(question.lower().split())
+    mots_question = {
+        mot.strip("?!.,;:'\"()")
+        for mot in question.lower().split()
+    } - MOTS_VIDES
     resultats = []
 
     for article in charger_connaissances():

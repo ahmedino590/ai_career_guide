@@ -1,0 +1,6 @@
+python-dotenv
+pymupdf
+pytest
+fastapi
+uvicorn
+python-multipart

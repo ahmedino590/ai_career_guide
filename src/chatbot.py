@@ -1,4 +1,3 @@
-
 import json
 import urllib.error
 import urllib.request
@@ -12,6 +11,11 @@ from src.config import (
 )
 from src.knowledge_base import rechercher_connaissances
 from src.conversation import ajouter_message
+from src.data_loader import charger_orientation_lycee
+
+FILIERES_VALIDES = ", ".join(
+    f["nom"] for f in charger_orientation_lycee()
+)
 
 
 SYSTEM_PROMPT = """
@@ -65,9 +69,9 @@ demande explicitement des exemples hypothétiques.
   un ministère ou un établissement si ce n'est pas écrit
   dans son champ SOURCE ou son contenu.
 - N'invente jamais de lien, de référence ou de citation.
-- Si aucune source n'est renseignée, dis clairement :
-  "Aucune référence officielle n'est renseignée dans notre
-  base de connaissances."
+- Si l'élève demande une source et qu'aucune n'est renseignée,
+  dis clairement : "Aucune référence officielle n'est renseignée
+  dans notre base de connaissances."
 - Ne recommande pas de consulter des sources prétendument
   mentionnées dans un document si elles n'y figurent pas.
 
@@ -77,8 +81,7 @@ explique clairement ce qui manque.
 10. Ne prétends jamais avoir consulté une source externe ou
 officielle si aucun document fourni ne le prouve.
 
-11. Lorsque tu utilises un document, indique son titre et son
-statut exact. Ne modifie jamais son statut.
+11. Si tu cites un document, ne modifie jamais son statut.
 
 12. Distingue clairement :
 - les informations officielles vérifiées ;
@@ -96,11 +99,12 @@ statut exact. Ne modifie jamais son statut.
   recommandation personnalisée est réellement nécessaire.
 - Si le profil n'est pas renseigné, ne l'invente pas.
 
-15. LONGUEUR ET STRUCTURE :
-- Donne une réponse complète, mais évite les répétitions.
-- Utilise des titres et des listes lorsque cela améliore la lecture.
-- Ne coupe pas une phrase ou une explication volontairement.
-- Si les informations manquent, explique précisément les limites.
+15. LONGUEUR ET STYLE :
+- Réponds en 120 mots maximum, en phrases simples, sans titres.
+- Ne cite le titre, le statut ou le champ SOURCE d'un document que si
+  l'élève le demande. Ajoute seulement une phrase courte :
+  "Vérifie ces informations auprès d'un conseiller d'orientation."
+- Si les informations manquent, dis-le en une phrase.
 
 16. Rappelle-toi toujours :
 L'IA conseille, elle ne décide pas.
@@ -168,6 +172,9 @@ STATUT DES DOCUMENTS :
 DOCUMENTS DE LA BASE DE CONNAISSANCES :
 {contexte}
 
+FILIERES DU LYCEE (les seules que tu peux citer) :
+{FILIERES_VALIDES}
+
 PROFIL DE L'ELEVE :
 {json.dumps(profil or {}, ensure_ascii=False, indent=2)}
 
@@ -185,16 +192,17 @@ CONSIGNES POUR TA REPONSE :
   de l'élève.
 - Si une recommandation personnalisée est demandée et que le
   profil est insuffisant, demande uniquement les informations utiles.
-- Si un document porte le statut "a_verifier", indique clairement
-  que son contenu n'est pas encore confirmé.
+- Si un document porte le statut "a_verifier", présente son contenu
+  comme une piste à vérifier, en une phrase courte.
 - Ne présente jamais le contenu d'un document "a_verifier"
   comme un fait confirmé.
-- Si le champ SOURCE est "Aucune source renseignée", indique
-  qu'aucune référence n'est renseignée dans la base.
+- Si le champ SOURCE est "Aucune source renseignée", n'invente
+  aucune source.
 - Ne prétends jamais qu'une source est mentionnée si elle ne l'est pas.
 - N'invente aucune filière, aucun établissement et aucune règle.
 - N'invente aucun lien ni aucune référence officielle.
-- Cite les titres des documents utilisés et leur statut exact.
+- Ne cite les titres et les statuts des documents que si l'élève
+  le demande.
 - Si les informations sont insuffisantes, reconnais-le clairement.
 - Sépare les conseils généraux des informations documentées.
 - Utilise des phrases complètes et termine correctement ta réponse.
