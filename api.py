@@ -51,6 +51,33 @@ class DemandeChat(BaseModel):
     profil: dict | None = None
 
 
+def section_filieres(resultats):
+    """Section 5 écrite par Python : noms et scores exacts, sans invention."""
+    lignes = [
+        "### 5. Réfléchir à mon orientation",
+        "",
+        "Voici les filières proposées par le calcul, à partir de tes notes "
+        "et de tes intérêts :",
+        "",
+    ]
+    for rang, r in enumerate(resultats, start=1):
+        lignes.append(f"{rang}. {r['nom']} : {r['score']}/100")
+    lignes += [
+        "",
+        "Ce sont des pistes à explorer avec ta famille et tes professeurs. "
+        "C'est toi qui décides.",
+    ]
+    return "\n".join(lignes)
+
+
+def remplacer_section_5(texte, resultats):
+    """Remplace la section 5 du modèle par la version calculée par Python."""
+    debut = texte.find("### 5.")
+    if debut == -1:
+        return texte
+    return texte[:debut].rstrip() + "\n\n" + section_filieres(resultats)
+
+
 @app.get("/sante")
 def sante():
     return {"statut": "ok"}
@@ -80,6 +107,7 @@ def api_recommander(d: DemandeRecommandation):
             explication = generer_conseils(
                 d.notes, d.interets, resultats, d.priorites
             )
+            explication = remplacer_section_5(explication, resultats)
             source = "ia"
         except Exception:
             explication = conseils_secours(d.interets, resultats, d.priorites)
