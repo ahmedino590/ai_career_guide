@@ -1,12 +1,11 @@
 import json
-import logging
 import re
 import urllib.request
 import urllib.error
 
+
 from src.config import OLLAMA_URL, OLLAMA_MODEL as MODEL, AI_TIMEOUT
 
-logger = logging.getLogger(__name__)
 
 DESCRIPTIONS_INTERETS = {
     "science": "les sciences et la découverte",
@@ -22,18 +21,15 @@ DESCRIPTIONS_INTERETS = {
 }
 
 
-def convertir_score_100(valeur, deja_sur_100=False):
+def convertir_score_100(valeur):
     """Convertit un score entre 0 et 1 ou déjà sur 100."""
 
     if valeur is None:
         return None
 
-    try:
-        valeur = float(valeur)
-    except (TypeError, ValueError):
-        return None
+    valeur = float(valeur)
 
-    if not deja_sur_100 and 0 <= valeur <= 1:
+    if 0 <= valeur <= 1:
         return round(valeur * 100, 1)
 
     return round(valeur, 1)
@@ -70,8 +66,6 @@ def preparer_faits(notes, interets, resultats, priorites=None):
 
     for resultat in resultats:
 
-        points = resultat.get("points_attention", []) or []
-
         faits["recommandations"].append({
             "id": resultat.get("id"),
             "filiere": resultat.get("nom", "Filière inconnue"),
@@ -90,7 +84,7 @@ def preparer_faits(notes, interets, resultats, priorites=None):
             "couverture_notes": resultat.get("couverture_notes"),
             "couverture_interets": resultat.get("couverture_interets"),
             "couverture_globale": resultat.get("couverture"),
-            "points_attention": [str(p) for p in points],
+            "points_attention": resultat.get("points_attention", []),
             "donnees_suffisantes": resultat.get(
                 "donnees_suffisantes", False
             )
@@ -104,26 +98,7 @@ def analyser_niveau_notes(notes):
 
     analyse = {}
 
-    if not notes:
-        return analyse
-
     for matiere, note in notes.items():
-
-        if note is None:
-            analyse[matiere] = {
-                "note": None,
-                "niveau": "Non renseigné"
-            }
-            continue
-
-        try:
-            note = float(note)
-        except (TypeError, ValueError):
-            analyse[matiere] = {
-                "note": None,
-                "niveau": "Non renseigné"
-            }
-            continue
 
         if note <= 5:
             niveau = "Difficulté importante"
@@ -205,12 +180,11 @@ def appeler_ollama(prompt):
     )
 
     with urllib.request.urlopen(requete, timeout=AI_TIMEOUT) as reponse:
-        resultat = json.loads(reponse.read().decode("utf-8"))
+        resultat = json.loads(
+            reponse.read().decode("utf-8")
+        )
 
-    if not isinstance(resultat, dict):
-        return ""
-
-    return str(resultat.get("response", "")).strip()
+    return resultat.get("response", "").strip()
 
 
 def generer_conseils(notes, interets, resultats=None, priorites=None):
@@ -227,28 +201,22 @@ def generer_conseils(notes, interets, resultats=None, priorites=None):
     if priorites is None:
         priorites = []
 
-    if not notes:
-        notes = {}
-
-    if not interets:
-        interets = {}
-
     interets_tries = sorted(
         interets.items(),
-        key=lambda element: element[1] if element[1] is not None else 0,
+        key=lambda element: element[1],
         reverse=True
     )
 
     interets_forts = [
         nom_domaine(categorie)
         for categorie, valeur in interets_tries
-        if valeur is not None and valeur >= 4
+        if valeur >= 4
     ]
 
     interets_faibles = [
         nom_domaine(categorie)
         for categorie, valeur in interets_tries
-        if valeur is not None and valeur <= 2
+        if valeur <= 2
     ]
 
     profil_interets = {
@@ -477,8 +445,8 @@ N'invente aucune information.
             if verifier_conseils(conseils):
                 return conseils
 
-            logger.warning(
-                "Réponse incomplète ou format invalide. "
+            print(
+                "\nRéponse incomplète ou format invalide. "
                 "Nouvelle tentative..."
             )
 
@@ -493,8 +461,9 @@ N'invente aucune information.
                     "Impossible d'obtenir une réponse valide de Qwen."
                 ) from erreur
 
-            logger.warning(
-                "Erreur pendant la génération. Nouvelle tentative..."
+            print(
+                "\nErreur pendant la génération. "
+                "Nouvelle tentative..."
             )
 
     raise RuntimeError(
@@ -512,9 +481,6 @@ def conseils_secours(interets, resultats=None, priorites=None):
     if priorites is None:
         priorites = []
 
-    if not interets:
-        interets = {}
-
     domaines = [
         nom_domaine(categorie)
         for categorie in priorites
@@ -524,7 +490,7 @@ def conseils_secours(interets, resultats=None, priorites=None):
         domaines = [
             nom_domaine(categorie)
             for categorie, valeur in interets.items()
-            if valeur is not None and valeur >= 4
+            if valeur >= 4
         ]
 
     lignes = [
@@ -574,12 +540,12 @@ def conseils_secours(interets, resultats=None, priorites=None):
 
             lignes.append(f"- {nom} (score : {score}/100)")
 
-            points = resultat.get("points_attention", []) or []
+            points = resultat.get("points_attention", [])
 
             if points:
                 lignes.append(
                     "  Points à prendre en compte : "
-                    + ", ".join(str(p) for p in points)
+                    + ", ".join(points)
                 )
 
     else:
@@ -611,12 +577,6 @@ def expliquer_recommandations(
 
     if priorites is None:
         priorites = []
-
-    if not notes:
-        notes = {}
-
-    if not interets:
-        interets = {}
 
     if not resultats:
         return (
