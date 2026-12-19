@@ -1,7 +1,7 @@
 [
   {
     "titre": "Fiche métier : Développeur informatique",
-    "contenu": "Métier : Développeur informatique. Ce professionnel conçoit, écrit, teste et améliore des logiciels et des applications. Compétences utiles : Python, Java, SQL. Filières du lycée associées dans notre base : Sciences mathématiques, Sciences et technologies électriques. Les études précises, les débouchés et le marché du travail au Maroc ne sont pas renseignés dans notre base et doivent être vérifiés.",
+    "contenu": "Métier : Développeur informatique. Ce professionnel conçoit, écrit, teste et améliore des logiciels et des applications. Compétences utiles : Python, Java, SQL. Filières du lycée associées dans notre base : Sciences mathématiques, Sciences et technologies électriques. Après le lycée, ce métier se prépare en général dans ce domaine d'études : informatique, développement logiciel (indication générale, sans école, condition d'admission ni durée). Les études précises, les débouchés et le marché du travail au Maroc ne sont pas renseignés dans notre base et doivent être vérifiés.",
     "source": null,
     "type_source": "complementaire",
     "date_verification": null,
@@ -9,7 +9,7 @@
   },
   {
     "titre": "Fiche métier : Ingénieur cybersécurité",
-    "contenu": "Métier : Ingénieur cybersécurité. Ce professionnel protège les systèmes informatiques et les réseaux contre les attaques et met en place des protections. Compétences utiles : Réseaux, Linux, Sécurité informatique. Filières du lycée associées dans notre base : Sciences mathématiques, Sciences et technologies électriques, Sciences et technologies mécaniques. Les études précises, les débouchés et le marché du travail au Maroc ne sont pas renseignés dans notre base et doivent être vérifiés.",
+    "contenu": "Métier : Ingénieur cybersécurité. Ce professionnel protège les systèmes informatiques et les réseaux contre les attaques et met en place des protections. Compétences utiles : Réseaux, Linux, Sécurité informatique. Filières du lycée associées dans notre base : Sciences mathématiques, Sciences et technologies électriques, Sciences et technologies mécaniques. Après le lycée, ce métier se prépare en général dans ce domaine d'études : informatique, réseaux et sécurité des systèmes (indication générale, sans école, condition d'admission ni durée). Les études précises, les débouchés et le marché du travail au Maroc ne sont pas renseignés dans notre base et doivent être vérifiés.",
     "source": null,
     "type_source": "complementaire",
     "date_verification": null,
@@ -17,7 +17,7 @@
   },
   {
     "titre": "Fiche métier : Ingénieur en intelligence artificielle",
-    "contenu": "Métier : Ingénieur en intelligence artificielle. Ce professionnel conçoit et entraîne des modèles d'intelligence artificielle qui apprennent à partir de données, par exemple pour reconnaître des images ou comprendre le langage. Compétences utiles : Python, Mathématiques, Machine Learning. Filières du lycée associées dans notre base : Sciences mathématiques. Les études précises, les débouchés et le marché du travail au Maroc ne sont pas renseignés dans notre base et doivent être vérifiés.",
+    "contenu": "Métier : Ingénieur en intelligence artificielle. Ce professionnel conçoit et entraîne des modèles d'intelligence artificielle qui apprennent à partir de données, par exemple pour reconnaître des images ou comprendre le langage. Compétences utiles : Python, Mathématiques, Machine Learning. Filières du lycée associées dans notre base : Sciences mathématiques. Après le lycée, ce métier se prépare en général dans ce domaine d'études : informatique et mathématiques appliquées (indication générale, sans école, condition d'admission ni durée). Les études précises, les débouchés et le marché du travail au Maroc ne sont pas renseignés dans notre base et doivent être vérifiés.",
     "source": null,
     "type_source": "complementaire",
     "date_verification": null,
@@ -25,7 +25,7 @@
   },
   {
     "titre": "Fiche métier : Ingénieur en génie électrique",
-    "contenu": "Métier : Ingénieur en génie électrique. Ce professionnel conçoit et améliore des systèmes électriques et électroniques, comme des installations d'énergie ou des équipements. Compétences utiles : Électronique, Électricité, Automatisation. Filières du lycée associées dans notre base : Sciences et technologies électriques, Sciences mathématiques. Les études précises, les débouchés et le marché du travail au Maroc ne sont pas renseignés dans notre base et doivent être vérifiés.",
+    "contenu": "Métier : Ingénieur en génie électrique. Ce professionnel conçoit et améliore des systèmes électriques et électroniques, comme des installations d'énergie ou des équipements. Compétences utiles : Électronique, Électricité, Automatisation. Filières du lycée associées dans notre base : Sciences et technologies électriques, Sciences mathématiques. Après le lycée, ce métier se prépare en général dans ce domaine d'études : génie électrique et électronique (indication générale, sans école, condition d'admission ni durée). Les études précises, les débouchés et le marché du travail au Maroc ne sont pas renseignés dans notre base et doivent être vérifiés.",
     "source": null,
     "type_source": "complementaire",
     "date_verification": null,
@@ -33,7 +33,7 @@
   },
   {
     "titre": "Fiche métier : Ingénieur en génie civil",
-    "contenu": "Métier : Ingénieur en génie civil. Ce professionnel conçoit et suit la construction de bâtiments, de routes, de ponts et d'autres ouvrages. Compétences utiles : Mathématiques, Dessin technique, Résistance des matériaux. Filières du lycée associées dans notre base : Sciences mathématiques, Sciences et technologies mécaniques. Les études précises, les débouchés et le marché du travail au Maroc ne sont pas renseignés dans notre base et doivent être vérifiés.",
+    "contenu": "Métier : Ingénieur en génie civil. Ce professionnel conçoit et suit la construction de bâtiments, de routes, de ponts et d'autres ouvrages. Compétences utiles : Mathématiques, Dessin technique, Résistance des matériaux. Filières du lycée associées dans notre base : Sciences mathématiques, Sciences et technologies mécaniques. Après le lycée, ce métier se prépare en général dans ce domaine d'études : génie civil et construction (indication générale, sans école, condition d'admission ni durée). Les études précises, les débouchés et le marché du travail au Maroc ne sont pas renseignés dans notre base et doivent être vérifiés.",
     "source": null,
     "type_source": "complementaire",
     "date_verification": null,
@@ -41,7 +41,7 @@
   },
   {
     "titre": "Fiche métier : Biologiste",
-    "contenu": "Métier : Biologiste. Ce professionnel étudie les êtres vivants et leur fonctionnement, en laboratoire ou sur le terrain. Compétences utiles : Biologie, Chimie, Analyse scientifique. Filières du lycée associées dans notre base : Sciences expérimentales. Les études précises, les débouchés et le marché du travail au Maroc ne sont pas renseignés dans notre base et doivent être vérifiés.",
+    "contenu": "Métier : Biologiste. Ce professionnel étudie les êtres vivants et leur fonctionnement, en laboratoire ou sur le terrain. Compétences utiles : Biologie, Chimie, Analyse scientifique. Filières du lycée associées dans notre base : Sciences expérimentales. Après le lycée, ce métier se prépare en général dans ce domaine d'études : biologie et sciences de la vie (indication générale, sans école, condition d'admission ni durée). Les études précises, les débouchés et le marché du travail au Maroc ne sont pas renseignés dans notre base et doivent être vérifiés.",
     "source": null,
     "type_source": "complementaire",
     "date_verification": null,
@@ -49,7 +49,7 @@
   },
   {
     "titre": "Fiche métier : Gestionnaire d'entreprise",
-    "contenu": "Métier : Gestionnaire d'entreprise. Ce professionnel organise et dirige l'activité d'une entreprise ou d'un service : budget, équipes et organisation. Compétences utiles : Comptabilité, Économie, Gestion. Filières du lycée associées dans notre base : Sciences économiques et gestion. Les études précises, les débouchés et le marché du travail au Maroc ne sont pas renseignés dans notre base et doivent être vérifiés.",
+    "contenu": "Métier : Gestionnaire d'entreprise. Ce professionnel organise et dirige l'activité d'une entreprise ou d'un service : budget, équipes et organisation. Compétences utiles : Comptabilité, Économie, Gestion. Filières du lycée associées dans notre base : Sciences économiques et gestion. Après le lycée, ce métier se prépare en général dans ce domaine d'études : gestion et économie (indication générale, sans école, condition d'admission ni durée). Les études précises, les débouchés et le marché du travail au Maroc ne sont pas renseignés dans notre base et doivent être vérifiés.",
     "source": null,
     "type_source": "complementaire",
     "date_verification": null,
@@ -57,7 +57,7 @@
   },
   {
     "titre": "Fiche métier : Designer graphique",
-    "contenu": "Métier : Designer graphique. Ce professionnel crée des visuels comme des logos, des affiches ou des interfaces pour communiquer une idée ou une marque. Compétences utiles : Design, Créativité, Communication visuelle. Filières du lycée associées dans notre base : Lettres et sciences humaines, Sciences et technologies mécaniques. Les études précises, les débouchés et le marché du travail au Maroc ne sont pas renseignés dans notre base et doivent être vérifiés.",
+    "contenu": "Métier : Designer graphique. Ce professionnel crée des visuels comme des logos, des affiches ou des interfaces pour communiquer une idée ou une marque. Compétences utiles : Design, Créativité, Communication visuelle. Filières du lycée associées dans notre base : Lettres et sciences humaines, Sciences et technologies mécaniques. Après le lycée, ce métier se prépare en général dans ce domaine d'études : design et communication visuelle (indication générale, sans école, condition d'admission ni durée). Les études précises, les débouchés et le marché du travail au Maroc ne sont pas renseignés dans notre base et doivent être vérifiés.",
     "source": null,
     "type_source": "complementaire",
     "date_verification": null,
@@ -65,7 +65,7 @@
   },
   {
     "titre": "Fiche métier : Développeur web",
-    "contenu": "Métier : Développeur web. Ce professionnel crée des sites et des applications web, de la partie visible à la partie technique. Compétences utiles : HTML, CSS, JavaScript. Filières du lycée associées dans notre base : Sciences mathématiques, Sciences et technologies électriques. Les études précises, les débouchés et le marché du travail au Maroc ne sont pas renseignés dans notre base et doivent être vérifiés.",
+    "contenu": "Métier : Développeur web. Ce professionnel crée des sites et des applications web, de la partie visible à la partie technique. Compétences utiles : HTML, CSS, JavaScript. Filières du lycée associées dans notre base : Sciences mathématiques, Sciences et technologies électriques. Après le lycée, ce métier se prépare en général dans ce domaine d'études : informatique et développement web (indication générale, sans école, condition d'admission ni durée). Les études précises, les débouchés et le marché du travail au Maroc ne sont pas renseignés dans notre base et doivent être vérifiés.",
     "source": null,
     "type_source": "complementaire",
     "date_verification": null,
@@ -73,7 +73,7 @@
   },
   {
     "titre": "Fiche métier : Analyste en sécurité informatique",
-    "contenu": "Métier : Analyste en sécurité informatique. Ce professionnel surveille les systèmes, détecte les failles et les incidents de sécurité et propose des corrections. Compétences utiles : Linux, Réseaux, Analyse des vulnérabilités. Filières du lycée associées dans notre base : Sciences mathématiques, Sciences et technologies électriques, Sciences et technologies mécaniques. Les études précises, les débouchés et le marché du travail au Maroc ne sont pas renseignés dans notre base et doivent être vérifiés.",
+    "contenu": "Métier : Analyste en sécurité informatique. Ce professionnel surveille les systèmes, détecte les failles et les incidents de sécurité et propose des corrections. Compétences utiles : Linux, Réseaux, Analyse des vulnérabilités. Filières du lycée associées dans notre base : Sciences mathématiques, Sciences et technologies électriques, Sciences et technologies mécaniques. Après le lycée, ce métier se prépare en général dans ce domaine d'études : informatique, réseaux et sécurité des systèmes (indication générale, sans école, condition d'admission ni durée). Les études précises, les débouchés et le marché du travail au Maroc ne sont pas renseignés dans notre base et doivent être vérifiés.",
     "source": null,
     "type_source": "complementaire",
     "date_verification": null,
@@ -81,7 +81,7 @@
   },
   {
     "titre": "Fiche métier : Data scientist",
-    "contenu": "Métier : Data scientist. Ce professionnel analyse de grandes quantités de données avec des statistiques et de la programmation pour aider à prendre des décisions. Compétences utiles : Python, Statistiques, Analyse de données. Filières du lycée associées dans notre base : Sciences mathématiques, Sciences économiques et gestion. Les études précises, les débouchés et le marché du travail au Maroc ne sont pas renseignés dans notre base et doivent être vérifiés.",
+    "contenu": "Métier : Data scientist. Ce professionnel analyse de grandes quantités de données avec des statistiques et de la programmation pour aider à prendre des décisions. Compétences utiles : Python, Statistiques, Analyse de données. Filières du lycée associées dans notre base : Sciences mathématiques, Sciences économiques et gestion. Après le lycée, ce métier se prépare en général dans ce domaine d'études : mathématiques, statistiques et informatique (indication générale, sans école, condition d'admission ni durée). Les études précises, les débouchés et le marché du travail au Maroc ne sont pas renseignés dans notre base et doivent être vérifiés.",
     "source": null,
     "type_source": "complementaire",
     "date_verification": null,
@@ -89,7 +89,7 @@
   },
   {
     "titre": "Fiche métier : Ingénieur en automatisation",
-    "contenu": "Métier : Ingénieur en automatisation. Ce professionnel conçoit des systèmes qui font fonctionner des machines automatiquement, comme des robots ou des chaînes de production. Compétences utiles : Automatisation, Électronique, Programmation. Filières du lycée associées dans notre base : Sciences et technologies électriques, Sciences et technologies mécaniques, Sciences mathématiques. Les études précises, les débouchés et le marché du travail au Maroc ne sont pas renseignés dans notre base et doivent être vérifiés.",
+    "contenu": "Métier : Ingénieur en automatisation. Ce professionnel conçoit des systèmes qui font fonctionner des machines automatiquement, comme des robots ou des chaînes de production. Compétences utiles : Automatisation, Électronique, Programmation. Filières du lycée associées dans notre base : Sciences et technologies électriques, Sciences et technologies mécaniques, Sciences mathématiques. Après le lycée, ce métier se prépare en général dans ce domaine d'études : automatisation, électronique et robotique (indication générale, sans école, condition d'admission ni durée). Les études précises, les débouchés et le marché du travail au Maroc ne sont pas renseignés dans notre base et doivent être vérifiés.",
     "source": null,
     "type_source": "complementaire",
     "date_verification": null,

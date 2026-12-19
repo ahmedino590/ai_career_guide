@@ -1,4 +1,3 @@
-
 from typing import Any
 
 
@@ -30,6 +29,7 @@ class StudentProfile:
             "tronc_commun",
             "1bac",
             "2bac",
+            "superieur",
         }
 
         if self.niveau and self.niveau not in niveaux_valides:

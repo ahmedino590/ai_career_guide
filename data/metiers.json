@@ -1,75 +1,98 @@
-
 [
   {
     "id": 1,
     "nom": "Développeur informatique",
-    "filieres_associees": ["sciences_maths", "sciences_technologies_electriques"],
+    "filieres_associees": ["sciences_maths", "sciences_technologies_electriques", "informatique_superieur"],
     "competences": ["Python", "Java", "SQL"]
   },
   {
     "id": 2,
     "nom": "Ingénieur cybersécurité",
-    "filieres_associees": ["sciences_maths", "sciences_technologies_electriques", "sciences_technologies_mecaniques"],
+    "filieres_associees": ["sciences_maths", "sciences_technologies_electriques", "sciences_technologies_mecaniques", "informatique_superieur", "ensa"],
     "competences": ["Réseaux", "Linux", "Sécurité informatique"]
   },
   {
     "id": 3,
     "nom": "Ingénieur en intelligence artificielle",
-    "filieres_associees": ["sciences_maths"],
+    "filieres_associees": ["sciences_maths", "informatique_superieur", "cpge_scientifique", "ensa"],
     "competences": ["Python", "Mathématiques", "Machine Learning"]
   },
   {
     "id": 4,
     "nom": "Ingénieur en génie électrique",
-    "filieres_associees": ["sciences_technologies_electriques", "sciences_maths"],
+    "filieres_associees": ["sciences_technologies_electriques", "sciences_maths", "ensa", "cpge_scientifique"],
     "competences": ["Électronique", "Électricité", "Automatisation"]
   },
   {
     "id": 5,
     "nom": "Ingénieur en génie civil",
-    "filieres_associees": ["sciences_maths", "sciences_technologies_mecaniques"],
+    "filieres_associees": ["sciences_maths", "sciences_technologies_mecaniques", "ensa"],
     "competences": ["Mathématiques", "Dessin technique", "Résistance des matériaux"]
   },
   {
     "id": 6,
     "nom": "Biologiste",
-    "filieres_associees": ["sciences_experimentales"],
+    "filieres_associees": ["sciences_experimentales", "medecine"],
     "competences": ["Biologie", "Chimie", "Analyse scientifique"]
   },
   {
     "id": 7,
     "nom": "Gestionnaire d'entreprise",
-    "filieres_associees": ["sciences_economiques_gestion"],
+    "filieres_associees": ["sciences_economiques_gestion", "encg", "fsjes"],
     "competences": ["Comptabilité", "Économie", "Gestion"]
   },
   {
     "id": 8,
     "nom": "Designer graphique",
-    "filieres_associees": ["lettres_sciences_humaines", "sciences_technologies_mecaniques"],
+    "filieres_associees": ["lettres_sciences_humaines", "sciences_technologies_mecaniques", "architecture"],
     "competences": ["Design", "Créativité", "Communication visuelle"]
   },
   {
     "id": 9,
     "nom": "Développeur web",
-    "filieres_associees": ["sciences_maths", "sciences_technologies_electriques"],
+    "filieres_associees": ["sciences_maths", "sciences_technologies_electriques", "informatique_superieur"],
     "competences": ["HTML", "CSS", "JavaScript"]
   },
   {
     "id": 10,
     "nom": "Analyste en sécurité informatique",
-    "filieres_associees": ["sciences_maths", "sciences_technologies_electriques", "sciences_technologies_mecaniques"],
+    "filieres_associees": ["sciences_maths", "sciences_technologies_electriques", "sciences_technologies_mecaniques", "informatique_superieur"],
     "competences": ["Linux", "Réseaux", "Analyse des vulnérabilités"]
   },
   {
     "id": 11,
     "nom": "Data scientist",
-    "filieres_associees": ["sciences_maths", "sciences_economiques_gestion"],
+    "filieres_associees": ["sciences_maths", "sciences_economiques_gestion", "informatique_superieur", "encg"],
     "competences": ["Python", "Statistiques", "Analyse de données"]
   },
   {
     "id": 12,
     "nom": "Ingénieur en automatisation",
-    "filieres_associees": ["sciences_technologies_electriques", "sciences_technologies_mecaniques", "sciences_maths"],
+    "filieres_associees": ["sciences_technologies_electriques", "sciences_technologies_mecaniques", "sciences_maths", "ensa"],
     "competences": ["Automatisation", "Électronique", "Programmation"]
+  },
+  {
+    "id": 13,
+    "nom": "Médecin généraliste",
+    "filieres_associees": ["medecine", "sciences_experimentales"],
+    "competences": ["Diagnostic", "Biologie", "Communication"]
+  },
+  {
+    "id": 14,
+    "nom": "Architecte",
+    "filieres_associees": ["architecture", "sciences_maths"],
+    "competences": ["Dessin technique", "Modélisation 3D", "Créativité"]
+  },
+  {
+    "id": 15,
+    "nom": "Avocat",
+    "filieres_associees": ["fsjes", "lettres_superieur"],
+    "competences": ["Droit", "Argumentation", "Rédaction"]
+  },
+  {
+    "id": 16,
+    "nom": "Enseignant-chercheur",
+    "filieres_associees": ["lettres_superieur", "fsjes", "sciences_maths"],
+    "competences": ["Recherche", "Pédagogie", "Rédaction scientifique"]
   }
 ]

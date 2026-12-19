@@ -74,10 +74,10 @@
       "id": "sciences_economiques_gestion",
       "nom": "Sciences économiques et gestion",
       "poids": {
-        "mathematiques": 0.35,
-        "economie": 0.30,
-        "francais": 0.20,
-        "histoire_geo": 0.15
+        "mathematiques": 0.40,
+        "francais": 0.30,
+        "histoire_geo": 0.20,
+        "anglais": 0.10
       },
       "interets": {
         "commerce": 0.7,
@@ -155,6 +155,116 @@
       "id": "gestion_comptable",
       "nom": "Sciences de gestion comptable",
       "filiere_parent": "sciences_economiques_gestion"
+    }
+  ],
+  "apres_bac": [
+    {
+      "id": "cpge_scientifique",
+      "nom": "CPGE – Filière scientifique (MPSI/PCSI)",
+      "poids": {
+        "mathematiques": 0.50,
+        "physique": 0.35,
+        "francais": 0.15
+      },
+      "interets": {
+        "science": 0.6,
+        "tech": 0.4
+      }
+    },
+    {
+      "id": "medecine",
+      "nom": "Médecine / Pharmacie / Dentaire",
+      "poids": {
+        "svt": 0.40,
+        "physique": 0.35,
+        "mathematiques": 0.25
+      },
+      "interets": {
+        "sante": 0.8,
+        "science": 0.2
+      }
+    },
+    {
+      "id": "ensa",
+      "nom": "ENSA – Écoles d'ingénieurs",
+      "poids": {
+        "mathematiques": 0.45,
+        "physique": 0.35,
+        "technologie": 0.20
+      },
+      "interets": {
+        "tech": 0.7,
+        "science": 0.3
+      }
+    },
+    {
+      "id": "encg",
+      "nom": "ENCG – Commerce et gestion",
+      "poids": {
+        "mathematiques": 0.35,
+        "francais": 0.30,
+        "histoire_geo": 0.20,
+        "anglais": 0.15
+      },
+      "interets": {
+        "commerce": 0.8,
+        "societe": 0.2
+      }
+    },
+    {
+      "id": "fsjes",
+      "nom": "FSJES – Économie et droit",
+      "poids": {
+        "francais": 0.35,
+        "histoire_geo": 0.30,
+        "mathematiques": 0.20,
+        "arabe": 0.15
+      },
+      "interets": {
+        "societe": 0.6,
+        "commerce": 0.4
+      }
+    },
+    {
+      "id": "informatique_superieur",
+      "nom": "Licence / Master Informatique",
+      "poids": {
+        "mathematiques": 0.45,
+        "informatique": 0.35,
+        "physique": 0.20
+      },
+      "interets": {
+        "tech": 0.8,
+        "science": 0.2
+      }
+    },
+    {
+      "id": "lettres_superieur",
+      "nom": "Faculté des Lettres et Sciences Humaines",
+      "poids": {
+        "francais": 0.35,
+        "arabe": 0.30,
+        "histoire_geo": 0.25,
+        "anglais": 0.10
+      },
+      "interets": {
+        "langues": 0.6,
+        "societe": 0.4
+      }
+    },
+    {
+      "id": "architecture",
+      "nom": "Écoles d'architecture",
+      "poids": {
+        "mathematiques": 0.35,
+        "physique": 0.30,
+        "francais": 0.20,
+        "creativite": 0.15
+      },
+      "interets": {
+        "creativite": 0.6,
+        "tech": 0.4
+      }
     }
   ]
 }

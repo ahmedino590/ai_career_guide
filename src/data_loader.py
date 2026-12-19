@@ -1,4 +1,3 @@
-
 import json
 from pathlib import Path
 
@@ -48,6 +47,12 @@ def charger_orientation_lycee():
 def charger_options_2bac():
     donnees = charger_filieres()
     return donnees["options_2bac"]
+
+
+def charger_orientation_superieur():
+    """Charge les filières accessibles après le bac."""
+    donnees = charger_filieres()
+    return donnees["apres_bac"]
 
 
 def charger_metiers():

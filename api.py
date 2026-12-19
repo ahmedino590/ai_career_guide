@@ -39,7 +39,7 @@ MESSAGE_SECOURS_CHAT = (
 class DemandeRecommandation(BaseModel):
     notes: dict[str, float] = Field(default_factory=dict)
     interets: dict[str, float] = Field(default_factory=dict)
-    niveau: str = "lycee"                    # "college" ou "lycee"
+    niveau: str = "lycee"    # "college", "lycee" ou "superieur"
     priorites: list[str] = Field(default_factory=list)
     nombre: int = 3
     avec_explication: bool = True

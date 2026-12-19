@@ -1,0 +1,4743 @@
+
+
+=== FICHIER : api.py ===
+"""API WIJHA : expose le moteur d'orientation au front-end.
+
+Lancement :  uvicorn api:app --reload --port 8000
+Documentation interactive : http://localhost:8000/docs
+"""
+import os
+import tempfile
+
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+
+from src.ai_explainer import conseils_secours, generer_conseils
+from src.bulletin_analyzer import analyser_bulletin_pdf
+from src.chatbot import envoyer_message
+from src.data_loader import charger_metiers_par_filiere
+from src.scoring import recommander
+from frontend_routes import router as front_router
+
+app = FastAPI(title="WIJHA – IA d'orientation", version="0.1")
+
+app.include_router(front_router)
+
+# Démo uniquement : à restreindre à l'adresse du front-end en production.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+MESSAGE_SECOURS_CHAT = (
+    "Je suis momentanément indisponible. Tu peux relire tes recommandations "
+    "ou réessayer dans un instant. Rappel : je donne des pistes, "
+    "c'est toi qui décides."
+)
+
+
+class DemandeRecommandation(BaseModel):
+    notes: dict[str, float] = Field(default_factory=dict)
+    interets: dict[str, float] = Field(default_factory=dict)
+    niveau: str = "lycee"                    # "college" ou "lycee"
+    priorites: list[str] = Field(default_factory=list)
+    nombre: int = 3
+    avec_explication: bool = True
+
+
+class DemandeChat(BaseModel):
+    question: str
+    historique: list[dict[str, str]] = Field(default_factory=list)
+    profil: dict | None = None
+
+
+def section_filieres(resultats):
+    """Section 5 écrite par Python : noms et scores exacts, sans invention."""
+    lignes = [
+        "### 5. Réfléchir à mon orientation",
+        "",
+        "Voici les filières proposées par le calcul, à partir de tes notes "
+        "et de tes intérêts :",
+        "",
+    ]
+    for rang, r in enumerate(resultats, start=1):
+        lignes.append(f"{rang}. {r['nom']} : {r['score']}/100")
+    lignes += [
+        "",
+        "Ce sont des pistes à explorer avec ta famille et tes professeurs. "
+        "C'est toi qui décides.",
+    ]
+    return "\n".join(lignes)
+
+
+def remplacer_section_5(texte, resultats):
+    """Remplace la section 5 du modèle par la version calculée par Python."""
+    debut = texte.find("### 5.")
+    if debut == -1:
+        return texte
+    return texte[:debut].rstrip() + "\n\n" + section_filieres(resultats)
+
+
+@app.get("/sante")
+def sante():
+    return {"statut": "ok"}
+
+
+@app.post("/recommander")
+def api_recommander(d: DemandeRecommandation):
+    try:
+        resultats = recommander(
+            d.notes, d.interets, niveau=d.niveau,
+            nombre=d.nombre, priorites=d.priorites or None,
+        )
+    except NotImplementedError as e:
+        raise HTTPException(status_code=501, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+    for r in resultats:
+        r["metiers"] = [
+            {"nom": m["nom"], "competences": m.get("competences", [])}
+            for m in charger_metiers_par_filiere(r["id"])
+        ]
+
+    explication, source = None, None
+    if d.avec_explication:
+        try:
+            explication = generer_conseils(
+                d.notes, d.interets, resultats, d.priorites
+            )
+            explication = remplacer_section_5(explication, resultats)
+            source = "ia"
+        except Exception:
+            explication = conseils_secours(d.interets, resultats, d.priorites)
+            source = "secours"
+
+    return {"recommandations": resultats,
+            "explication": explication,
+            "source_explication": source}
+
+
+@app.post("/chat")
+def api_chat(d: DemandeChat):
+    historique = list(d.historique)
+    try:
+        reponse = envoyer_message(d.question, historique, d.profil)
+        return {"reponse": reponse, "historique": historique, "secours": False}
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except Exception:
+        return {"reponse": MESSAGE_SECOURS_CHAT,
+                "historique": d.historique, "secours": True}
+
+
+@app.post("/bulletin")
+async def api_bulletin(fichier: UploadFile = File(...)):
+    if not (fichier.filename or "").lower().endswith(".pdf"):
+        raise HTTPException(status_code=422, detail="Le fichier doit être un PDF.")
+    contenu = await fichier.read()
+    if len(contenu) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="PDF trop volumineux (5 Mo max).")
+
+    chemin = None
+    try:
+        with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
+            tmp.write(contenu)
+            chemin = tmp.name
+        resultat = analyser_bulletin_pdf(chemin)
+    except Exception:
+        raise HTTPException(status_code=422, detail="Bulletin illisible.")
+    finally:
+        if chemin and os.path.exists(chemin):
+            os.remove(chemin)
+
+    # Le texte brut du bulletin n'est pas renvoyé (données personnelles).
+    resultat.pop("texte_extrait", None)
+    resultat["a_verifier_par_eleve_et_parent"] = True
+    return resultat
+
+=== FICHIER : data/connaissances/fiches_metiers.json ===
+[
+  {
+    "titre": "Fiche métier : Développeur informatique",
+    "contenu": "Métier : Développeur informatique. Ce professionnel conçoit, écrit, teste et améliore des logiciels et des applications. Compétences utiles : Python, Java, SQL. Filières du lycée associées dans notre base : Sciences mathématiques, Sciences et technologies électriques. Après le lycée, ce métier se prépare en général dans ce domaine d'études : informatique, développement logiciel (indication générale, sans école, condition d'admission ni durée). Les études précises, les débouchés et le marché du travail au Maroc ne sont pas renseignés dans notre base et doivent être vérifiés.",
+    "source": null,
+    "type_source": "complementaire",
+    "date_verification": null,
+    "statut": "a_verifier"
+  },
+  {
+    "titre": "Fiche métier : Ingénieur cybersécurité",
+    "contenu": "Métier : Ingénieur cybersécurité. Ce professionnel protège les systèmes informatiques et les réseaux contre les attaques et met en place des protections. Compétences utiles : Réseaux, Linux, Sécurité informatique. Filières du lycée associées dans notre base : Sciences mathématiques, Sciences et technologies électriques, Sciences et technologies mécaniques. Après le lycée, ce métier se prépare en général dans ce domaine d'études : informatique, réseaux et sécurité des systèmes (indication générale, sans école, condition d'admission ni durée). Les études précises, les débouchés et le marché du travail au Maroc ne sont pas renseignés dans notre base et doivent être vérifiés.",
+    "source": null,
+    "type_source": "complementaire",
+    "date_verification": null,
+    "statut": "a_verifier"
+  },
+  {
+    "titre": "Fiche métier : Ingénieur en intelligence artificielle",
+    "contenu": "Métier : Ingénieur en intelligence artificielle. Ce professionnel conçoit et entraîne des modèles d'intelligence artificielle qui apprennent à partir de données, par exemple pour reconnaître des images ou comprendre le langage. Compétences utiles : Python, Mathématiques, Machine Learning. Filières du lycée associées dans notre base : Sciences mathématiques. Après le lycée, ce métier se prépare en général dans ce domaine d'études : informatique et mathématiques appliquées (indication générale, sans école, condition d'admission ni durée). Les études précises, les débouchés et le marché du travail au Maroc ne sont pas renseignés dans notre base et doivent être vérifiés.",
+    "source": null,
+    "type_source": "complementaire",
+    "date_verification": null,
+    "statut": "a_verifier"
+  },
+  {
+    "titre": "Fiche métier : Ingénieur en génie électrique",
+    "contenu": "Métier : Ingénieur en génie électrique. Ce professionnel conçoit et améliore des systèmes électriques et électroniques, comme des installations d'énergie ou des équipements. Compétences utiles : Électronique, Électricité, Automatisation. Filières du lycée associées dans notre base : Sciences et technologies électriques, Sciences mathématiques. Après le lycée, ce métier se prépare en général dans ce domaine d'études : génie électrique et électronique (indication générale, sans école, condition d'admission ni durée). Les études précises, les débouchés et le marché du travail au Maroc ne sont pas renseignés dans notre base et doivent être vérifiés.",
+    "source": null,
+    "type_source": "complementaire",
+    "date_verification": null,
+    "statut": "a_verifier"
+  },
+  {
+    "titre": "Fiche métier : Ingénieur en génie civil",
+    "contenu": "Métier : Ingénieur en génie civil. Ce professionnel conçoit et suit la construction de bâtiments, de routes, de ponts et d'autres ouvrages. Compétences utiles : Mathématiques, Dessin technique, Résistance des matériaux. Filières du lycée associées dans notre base : Sciences mathématiques, Sciences et technologies mécaniques. Après le lycée, ce métier se prépare en général dans ce domaine d'études : génie civil et construction (indication générale, sans école, condition d'admission ni durée). Les études précises, les débouchés et le marché du travail au Maroc ne sont pas renseignés dans notre base et doivent être vérifiés.",
+    "source": null,
+    "type_source": "complementaire",
+    "date_verification": null,
+    "statut": "a_verifier"
+  },
+  {
+    "titre": "Fiche métier : Biologiste",
+    "contenu": "Métier : Biologiste. Ce professionnel étudie les êtres vivants et leur fonctionnement, en laboratoire ou sur le terrain. Compétences utiles : Biologie, Chimie, Analyse scientifique. Filières du lycée associées dans notre base : Sciences expérimentales. Après le lycée, ce métier se prépare en général dans ce domaine d'études : biologie et sciences de la vie (indication générale, sans école, condition d'admission ni durée). Les études précises, les débouchés et le marché du travail au Maroc ne sont pas renseignés dans notre base et doivent être vérifiés.",
+    "source": null,
+    "type_source": "complementaire",
+    "date_verification": null,
+    "statut": "a_verifier"
+  },
+  {
+    "titre": "Fiche métier : Gestionnaire d'entreprise",
+    "contenu": "Métier : Gestionnaire d'entreprise. Ce professionnel organise et dirige l'activité d'une entreprise ou d'un service : budget, équipes et organisation. Compétences utiles : Comptabilité, Économie, Gestion. Filières du lycée associées dans notre base : Sciences économiques et gestion. Après le lycée, ce métier se prépare en général dans ce domaine d'études : gestion et économie (indication générale, sans école, condition d'admission ni durée). Les études précises, les débouchés et le marché du travail au Maroc ne sont pas renseignés dans notre base et doivent être vérifiés.",
+    "source": null,
+    "type_source": "complementaire",
+    "date_verification": null,
+    "statut": "a_verifier"
+  },
+  {
+    "titre": "Fiche métier : Designer graphique",
+    "contenu": "Métier : Designer graphique. Ce professionnel crée des visuels comme des logos, des affiches ou des interfaces pour communiquer une idée ou une marque. Compétences utiles : Design, Créativité, Communication visuelle. Filières du lycée associées dans notre base : Lettres et sciences humaines, Sciences et technologies mécaniques. Après le lycée, ce métier se prépare en général dans ce domaine d'études : design et communication visuelle (indication générale, sans école, condition d'admission ni durée). Les études précises, les débouchés et le marché du travail au Maroc ne sont pas renseignés dans notre base et doivent être vérifiés.",
+    "source": null,
+    "type_source": "complementaire",
+    "date_verification": null,
+    "statut": "a_verifier"
+  },
+  {
+    "titre": "Fiche métier : Développeur web",
+    "contenu": "Métier : Développeur web. Ce professionnel crée des sites et des applications web, de la partie visible à la partie technique. Compétences utiles : HTML, CSS, JavaScript. Filières du lycée associées dans notre base : Sciences mathématiques, Sciences et technologies électriques. Après le lycée, ce métier se prépare en général dans ce domaine d'études : informatique et développement web (indication générale, sans école, condition d'admission ni durée). Les études précises, les débouchés et le marché du travail au Maroc ne sont pas renseignés dans notre base et doivent être vérifiés.",
+    "source": null,
+    "type_source": "complementaire",
+    "date_verification": null,
+    "statut": "a_verifier"
+  },
+  {
+    "titre": "Fiche métier : Analyste en sécurité informatique",
+    "contenu": "Métier : Analyste en sécurité informatique. Ce professionnel surveille les systèmes, détecte les failles et les incidents de sécurité et propose des corrections. Compétences utiles : Linux, Réseaux, Analyse des vulnérabilités. Filières du lycée associées dans notre base : Sciences mathématiques, Sciences et technologies électriques, Sciences et technologies mécaniques. Après le lycée, ce métier se prépare en général dans ce domaine d'études : informatique, réseaux et sécurité des systèmes (indication générale, sans école, condition d'admission ni durée). Les études précises, les débouchés et le marché du travail au Maroc ne sont pas renseignés dans notre base et doivent être vérifiés.",
+    "source": null,
+    "type_source": "complementaire",
+    "date_verification": null,
+    "statut": "a_verifier"
+  },
+  {
+    "titre": "Fiche métier : Data scientist",
+    "contenu": "Métier : Data scientist. Ce professionnel analyse de grandes quantités de données avec des statistiques et de la programmation pour aider à prendre des décisions. Compétences utiles : Python, Statistiques, Analyse de données. Filières du lycée associées dans notre base : Sciences mathématiques, Sciences économiques et gestion. Après le lycée, ce métier se prépare en général dans ce domaine d'études : mathématiques, statistiques et informatique (indication générale, sans école, condition d'admission ni durée). Les études précises, les débouchés et le marché du travail au Maroc ne sont pas renseignés dans notre base et doivent être vérifiés.",
+    "source": null,
+    "type_source": "complementaire",
+    "date_verification": null,
+    "statut": "a_verifier"
+  },
+  {
+    "titre": "Fiche métier : Ingénieur en automatisation",
+    "contenu": "Métier : Ingénieur en automatisation. Ce professionnel conçoit des systèmes qui font fonctionner des machines automatiquement, comme des robots ou des chaînes de production. Compétences utiles : Automatisation, Électronique, Programmation. Filières du lycée associées dans notre base : Sciences et technologies électriques, Sciences et technologies mécaniques, Sciences mathématiques. Après le lycée, ce métier se prépare en général dans ce domaine d'études : automatisation, électronique et robotique (indication générale, sans école, condition d'admission ni durée). Les études précises, les débouchés et le marché du travail au Maroc ne sont pas renseignés dans notre base et doivent être vérifiés.",
+    "source": null,
+    "type_source": "complementaire",
+    "date_verification": null,
+    "statut": "a_verifier"
+  }
+]
+
+=== FICHIER : data/connaissances/orientation.json ===
+
+[
+  {
+    "titre": "Orientation après le tronc commun au Maroc",
+    "contenu": "Au Maroc, après le tronc commun, les élèves choisissent une filière du baccalauréat en fonction de leurs résultats scolaires, de leurs intérêts et de leur projet d'études. Les possibilités et conditions doivent être vérifiées auprès des sources officielles.",
+    "source": null,
+    "type_source": "officielle",
+    "date_verification": null,
+    "statut": "a_verifier"
+  },
+  {
+    "titre": "Orientation et projet professionnel",
+    "contenu": "Un choix d'orientation doit tenir compte des matières appréciées par l'élève, de ses résultats, de ses compétences et des formations accessibles. Une recommandation informatique ne remplace pas les conseils d'un conseiller d'orientation.",
+    "source": null,
+    "type_source": "complementaire",
+    "date_verification": null,
+    "statut": "a_verifier"
+  }
+]
+
+
+=== FICHIER : data/filieres.json ===
+{
+  "apres_college": [
+    {
+      "id": "tronc_commun_scientifique",
+      "nom": "Tronc commun scientifique",
+      "poids": {
+        "mathematiques": 0.35,
+        "physique": 0.30,
+        "svt": 0.20,
+        "francais": 0.15
+      },
+      "interets": {
+        "science": 0.6,
+        "tech": 0.4
+      }
+    },
+    {
+      "id": "tronc_commun_lettres",
+      "nom": "Tronc commun lettres et sciences humaines",
+      "poids": {
+        "arabe": 0.30,
+        "francais": 0.30,
+        "histoire_geo": 0.25,
+        "anglais": 0.15
+      },
+      "interets": {
+        "langues": 0.6,
+        "societe": 0.4
+      }
+    },
+    {
+      "id": "tronc_commun_technologique",
+      "nom": "Tronc commun technologique",
+      "poids": {
+        "mathematiques": 0.30,
+        "physique": 0.30,
+        "technologie": 0.25,
+        "informatique": 0.15
+      },
+      "interets": {
+        "tech": 0.7,
+        "creativite": 0.3
+      }
+    }
+  ],
+  "apres_tronc_commun": [
+    {
+      "id": "sciences_maths",
+      "nom": "Sciences mathématiques",
+      "poids": {
+        "mathematiques": 0.50,
+        "physique": 0.35,
+        "informatique": 0.15
+      },
+      "interets": {
+        "science": 0.6,
+        "tech": 0.4
+      }
+    },
+    {
+      "id": "sciences_experimentales",
+      "nom": "Sciences expérimentales",
+      "poids": {
+        "physique": 0.35,
+        "svt": 0.35,
+        "mathematiques": 0.30
+      },
+      "interets": {
+        "science": 0.7,
+        "sante": 0.3
+      }
+    },
+    {
+      "id": "sciences_economiques_gestion",
+      "nom": "Sciences économiques et gestion",
+      "poids": {
+        "mathematiques": 0.35,
+        "economie": 0.30,
+        "francais": 0.20,
+        "histoire_geo": 0.15
+      },
+      "interets": {
+        "commerce": 0.7,
+        "societe": 0.3
+      }
+    },
+    {
+      "id": "sciences_technologies_electriques",
+      "nom": "Sciences et technologies électriques",
+      "poids": {
+        "physique": 0.40,
+        "mathematiques": 0.35,
+        "technologie": 0.25
+      },
+      "interets": {
+        "tech": 0.7,
+        "science": 0.3
+      }
+    },
+    {
+      "id": "sciences_technologies_mecaniques",
+      "nom": "Sciences et technologies mécaniques",
+      "poids": {
+        "physique": 0.40,
+        "mathematiques": 0.35,
+        "technologie": 0.25
+      },
+      "interets": {
+        "tech": 0.6,
+        "creativite": 0.4
+      }
+    },
+    {
+      "id": "lettres_sciences_humaines",
+      "nom": "Lettres et sciences humaines",
+      "poids": {
+        "francais": 0.30,
+        "arabe": 0.30,
+        "histoire_geo": 0.25,
+        "anglais": 0.15
+      },
+      "interets": {
+        "langues": 0.6,
+        "societe": 0.4
+      }
+    }
+  ],
+  "options_2bac": [
+    {
+      "id": "sciences_physiques",
+      "nom": "Sciences physiques",
+      "filiere_parent": "sciences_experimentales"
+    },
+    {
+      "id": "svt",
+      "nom": "Sciences de la vie et de la Terre",
+      "filiere_parent": "sciences_experimentales"
+    },
+    {
+      "id": "sciences_maths_a",
+      "nom": "Sciences mathématiques A",
+      "filiere_parent": "sciences_maths"
+    },
+    {
+      "id": "sciences_maths_b",
+      "nom": "Sciences mathématiques B",
+      "filiere_parent": "sciences_maths"
+    },
+    {
+      "id": "sciences_economiques",
+      "nom": "Sciences économiques",
+      "filiere_parent": "sciences_economiques_gestion"
+    },
+    {
+      "id": "gestion_comptable",
+      "nom": "Sciences de gestion comptable",
+      "filiere_parent": "sciences_economiques_gestion"
+    }
+  ]
+}
+
+=== FICHIER : data/metiers.json ===
+
+[
+  {
+    "id": 1,
+    "nom": "Développeur informatique",
+    "filieres_associees": ["sciences_maths", "sciences_technologies_electriques"],
+    "competences": ["Python", "Java", "SQL"]
+  },
+  {
+    "id": 2,
+    "nom": "Ingénieur cybersécurité",
+    "filieres_associees": ["sciences_maths", "sciences_technologies_electriques", "sciences_technologies_mecaniques"],
+    "competences": ["Réseaux", "Linux", "Sécurité informatique"]
+  },
+  {
+    "id": 3,
+    "nom": "Ingénieur en intelligence artificielle",
+    "filieres_associees": ["sciences_maths"],
+    "competences": ["Python", "Mathématiques", "Machine Learning"]
+  },
+  {
+    "id": 4,
+    "nom": "Ingénieur en génie électrique",
+    "filieres_associees": ["sciences_technologies_electriques", "sciences_maths"],
+    "competences": ["Électronique", "Électricité", "Automatisation"]
+  },
+  {
+    "id": 5,
+    "nom": "Ingénieur en génie civil",
+    "filieres_associees": ["sciences_maths", "sciences_technologies_mecaniques"],
+    "competences": ["Mathématiques", "Dessin technique", "Résistance des matériaux"]
+  },
+  {
+    "id": 6,
+    "nom": "Biologiste",
+    "filieres_associees": ["sciences_experimentales"],
+    "competences": ["Biologie", "Chimie", "Analyse scientifique"]
+  },
+  {
+    "id": 7,
+    "nom": "Gestionnaire d'entreprise",
+    "filieres_associees": ["sciences_economiques_gestion"],
+    "competences": ["Comptabilité", "Économie", "Gestion"]
+  },
+  {
+    "id": 8,
+    "nom": "Designer graphique",
+    "filieres_associees": ["lettres_sciences_humaines", "sciences_technologies_mecaniques"],
+    "competences": ["Design", "Créativité", "Communication visuelle"]
+  },
+  {
+    "id": 9,
+    "nom": "Développeur web",
+    "filieres_associees": ["sciences_maths", "sciences_technologies_electriques"],
+    "competences": ["HTML", "CSS", "JavaScript"]
+  },
+  {
+    "id": 10,
+    "nom": "Analyste en sécurité informatique",
+    "filieres_associees": ["sciences_maths", "sciences_technologies_electriques", "sciences_technologies_mecaniques"],
+    "competences": ["Linux", "Réseaux", "Analyse des vulnérabilités"]
+  },
+  {
+    "id": 11,
+    "nom": "Data scientist",
+    "filieres_associees": ["sciences_maths", "sciences_economiques_gestion"],
+    "competences": ["Python", "Statistiques", "Analyse de données"]
+  },
+  {
+    "id": 12,
+    "nom": "Ingénieur en automatisation",
+    "filieres_associees": ["sciences_technologies_electriques", "sciences_technologies_mecaniques", "sciences_maths"],
+    "competences": ["Automatisation", "Électronique", "Programmation"]
+  }
+]
+
+
+=== FICHIER : frontend_routes.py ===
+"""Routes compatibles avec le front-end WIJHA (web Next.js et mobile Expo).
+
+Le front attend :
+  GET  /api/v1/dashboard
+  POST /api/v1/school-reports        (champ de fichier : "file")
+  POST /api/v1/assistant/messages    ({"message": "..."} -> {"reply": "..."})
+
+ATTENTION : version de DÉMO. Il n'y a ni comptes ni authentification :
+une seule session en mémoire, partagée par tous les appareils connectés.
+"""
+import os
+import re
+import tempfile
+import unicodedata
+
+from fastapi import APIRouter, File, HTTPException, UploadFile
+from pydantic import BaseModel, Field
+
+from src.ai_explainer import analyser_niveau_notes, appeler_ollama
+from src.bulletin_analyzer import analyser_bulletin_pdf
+from src.chatbot import envoyer_message
+from src.data_loader import charger_metiers_par_filiere
+from src.scoring import recommander
+
+router = APIRouter(prefix="/api/v1")
+
+SESSION = {"prenom": "Élève", "age": 14, "notes": {}, "interets": {},
+           "priorites": [], "historique": []}
+
+# Noms de matières (bulletin ou saisie) -> clés utilisées dans filieres.json
+CLES_MATIERES = {
+    "math": "mathematiques", "mathematique": "mathematiques",
+    "mathematiques": "mathematiques",
+    "physique": "physique", "physique chimie": "physique",
+    "physique-chimie": "physique",
+    "svt": "svt", "sciences de la vie et de la terre": "svt",
+    "francais": "francais", "arabe": "arabe", "anglais": "anglais",
+    "histoire": "histoire_geo", "geographie": "histoire_geo",
+    "histoire geographie": "histoire_geo", "histoire-geographie": "histoire_geo",
+    "histoire-geo": "histoire_geo", "histoire_geo": "histoire_geo",
+    "informatique": "informatique", "technologie": "technologie",
+}
+NOMS_MATIERES = {
+    "mathematiques": "Mathématiques", "physique": "Physique-chimie",
+    "svt": "SVT", "francais": "Français", "arabe": "Arabe",
+    "anglais": "Anglais", "histoire_geo": "Histoire-géo",
+    "informatique": "Informatique", "technologie": "Technologie",
+}
+NOMS_INTERETS = {
+    "programmation": "Programmation", "cybersecurite": "Cybersécurité",
+    "sciences": "Sciences", "sante": "Santé", "electronique": "Électronique",
+    "commerce": "Commerce", "langues": "Langues",
+    "creativite": "Créativité", "societe": "Droit et société",
+}
+MESSAGE_SECOURS = ("Je suis momentanément indisponible. Réessaie dans un "
+                   "instant. Je donne des pistes, c'est toi qui décides.")
+
+
+def _normaliser(texte):
+    t = unicodedata.normalize("NFD", str(texte).strip().lower())
+    return "".join(c for c in t if unicodedata.category(c) != "Mn")
+
+
+def cles_notes(notes):
+    """Convertit {'Mathématiques': 17} en {'mathematiques': 17}. Ignore l'inconnu."""
+    out = {}
+    for nom, val in notes.items():
+        cle = CLES_MATIERES.get(_normaliser(nom))
+        try:
+            v = float(val)
+        except (TypeError, ValueError):
+            continue
+        if cle and 0 <= v <= 20:
+            out[cle] = v
+    return out
+
+
+class Profil(BaseModel):
+    prenom: str = "Élève"
+    age: int = 14
+    notes: dict[str, float] = Field(default_factory=dict)
+    interets: dict[str, float] = Field(default_factory=dict)
+    priorites: list[str] = Field(default_factory=list)
+
+
+class Message(BaseModel):
+    message: str
+
+
+@router.post("/demo/profil")
+def definir_profil(p: Profil):
+    """Remplit la session de démo (notes + intérêts saisis hors du front)."""
+    SESSION.update(prenom=p.prenom, age=p.age, notes=cles_notes(p.notes),
+                   interets=p.interets, priorites=p.priorites, historique=[])
+    return {"ok": True, "notes_reconnues": sorted(SESSION["notes"])}
+
+
+@router.post("/assistant/messages")
+def assistant(m: Message):
+    profil = {"age": SESSION["age"],
+              "niveau": "tronc commun : choix de la filière du lycée",
+              "notes_sur_20": SESSION["notes"],
+              "interets_sur_5": SESSION["interets"]}
+    try:
+        reponse = envoyer_message(m.message, SESSION["historique"], profil)
+        return {"reply": reponse}
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except Exception:
+        return {"reply": MESSAGE_SECOURS}
+
+
+@router.post("/school-reports")
+async def rapport(file: UploadFile = File(...)):
+    if not (file.filename or "").lower().endswith(".pdf"):
+        raise HTTPException(status_code=422,
+                            detail="Seuls les bulletins PDF avec texte sont lus.")
+    contenu = await file.read()
+    if len(contenu) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="PDF trop volumineux.")
+    chemin = None
+    try:
+        with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
+            tmp.write(contenu)
+            chemin = tmp.name
+        res = analyser_bulletin_pdf(chemin)
+    except Exception:
+        raise HTTPException(status_code=422, detail="Bulletin illisible.")
+    finally:
+        if chemin and os.path.exists(chemin):
+            os.remove(chemin)
+    notes = cles_notes(res.get("notes", {}))
+    if not notes:
+        raise HTTPException(status_code=422, detail="Aucune note reconnue.")
+    SESSION["notes"].update(notes)   # à valider par l'élève et le parent
+    return {"jobId": "session-demo"}
+
+
+def construire_dashboard():
+    notes, interets = SESSION["notes"], SESSION["interets"]
+    moyenne = round(sum(notes.values()) / len(notes), 1) if notes else 0
+    completion = round(50 * min(len(notes), 8) / 8 + 50 * min(len(interets), 9) / 9)
+
+    careers = []
+    if notes or interets:
+        try:
+            top = recommander(notes, interets, niveau="lycee", nombre=3,
+                              priorites=SESSION["priorites"] or None)
+        except Exception:
+            top = []
+        vus = set()
+        for f in top:
+            if f["score"] is None:
+                continue
+            for m in charger_metiers_par_filiere(f["id"]):
+                if m["id"] in vus:
+                    continue
+                vus.add(m["id"])
+                comp = ", ".join(m.get("competences", []))
+                careers.append({
+                    "id": f"career_{m['id']}", "title": m["nom"],
+                    "category": f["nom"],
+                    "description": f"Compétences : {comp}" if comp else "",
+                    "match": f["score"],
+                    "studyYears": m.get("annees_etudes", 0),
+                })
+    return {
+        "user": {"id": "session-demo", "firstName": SESSION["prenom"],
+                 "age": SESSION["age"]},
+        "profileCompletion": completion,
+        "average": moyenne,
+        "discoveredCareers": len(careers),
+        "interests": [{"name": NOMS_INTERETS.get(k, k), "score": round(v / 5 * 100)}
+                      for k, v in interets.items()],
+        "subjects": [{"name": NOMS_MATIERES.get(k, k), "score": v, "trend": 0}
+                     for k, v in notes.items()],
+        "careers": careers,
+    }
+
+
+@router.get("/dashboard")
+def dashboard():
+    return construire_dashboard()
+
+
+def points_du_bulletin(notes):
+    """Points forts et matières à renforcer, calculés par Python."""
+    forts = sorted([m for m, v in notes.items() if v >= 14],
+                   key=lambda m: -notes[m])[:3]
+    a_renforcer = sorted([m for m, v in notes.items() if v <= 13],
+                         key=lambda m: notes[m])[:3]
+    return forts, a_renforcer
+
+
+def texte_secours_bulletin(notes, moyenne, forts, a_renforcer):
+    noms = lambda cles: ", ".join(NOMS_MATIERES.get(c, c) for c in cles)
+    lignes = [f"Ta moyenne sur les matières lues est de {moyenne}/20."]
+    if forts:
+        lignes.append(f"Tes points forts : {noms(forts)}.")
+    if a_renforcer:
+        lignes.append(f"Matières à renforcer : {noms(a_renforcer)}. "
+                      "Révise-les un peu chaque semaine, par petites séances.")
+    lignes.append("Ces résultats sont des repères, pas un jugement sur toi.")
+    return " ".join(lignes)
+
+
+def prompt_bulletin(notes, moyenne, forts, a_renforcer):
+    niveaux = analyser_niveau_notes(notes)
+    lignes_notes = "\n".join(
+        f"- {NOMS_MATIERES.get(m, m)} : {v}/20 ({niveaux[m]['niveau']})"
+        for m, v in notes.items())
+    noms = lambda cles: ", ".join(NOMS_MATIERES.get(c, c) for c in cles) or "aucune"
+    plus_faible = min(notes, key=notes.get)
+    nom_faible = NOMS_MATIERES.get(plus_faible, plus_faible)
+    return f"""Tu aides un élève marocain de tronc commun à comprendre son bulletin.
+Tu es un assistant numérique, pas un conseiller humain.
+
+NOTES ET NIVEAUX CALCULES PAR PYTHON :
+{lignes_notes}
+
+Moyenne : {moyenne}/20
+Points forts : {noms(forts)}
+Matières à renforcer : {noms(a_renforcer)}
+Matière la moins forte : {nom_faible} ({notes[plus_faible]}/20)
+
+CONSIGNES :
+- Réponds en 100 mots maximum, en phrases simples, sans titres ni listes.
+- Utilise "tu". Ne suppose pas le genre de l'élève.
+- Reprends exactement le niveau indiqué pour chaque matière :
+  écris "très bon résultat" seulement pour le niveau "Très bon résultat",
+  et "bon résultat" pour le niveau "Bon résultat".
+- Commence par les points forts, puis donne une méthode concrète
+  pour chaque matière à renforcer.
+- Si aucune matière n'est à renforcer, propose une façon concrète de
+  progresser encore en {nom_faible}, sans la présenter comme un problème.
+- N'écris jamais les mots "capacités", "talent" ni "doué".
+- N'invente aucune note. Ne parle d'aucune filière, d'aucun établissement
+  ni d'aucun site.
+- Termine par une phrase positive.
+"""
+
+
+@router.post("/school-reports/analyse")
+def analyser_bulletin_avec_ia():
+    notes = SESSION["notes"]
+    if not notes:
+        raise HTTPException(status_code=422,
+                            detail="Envoie d'abord un bulletin.")
+    moyenne = round(sum(notes.values()) / len(notes), 1)
+    forts, a_renforcer = points_du_bulletin(notes)
+    try:
+        texte = appeler_ollama(prompt_bulletin(notes, moyenne, forts, a_renforcer))
+        if len(texte.strip()) < 40:
+            raise RuntimeError("Réponse vide")
+        source = "ia"
+    except Exception:
+        texte = texte_secours_bulletin(notes, moyenne, forts, a_renforcer)
+        source = "secours"
+    return {
+        "moyenne": moyenne,
+        "points_forts": [NOMS_MATIERES.get(m, m) for m in forts],
+        "a_renforcer": [NOMS_MATIERES.get(m, m) for m in a_renforcer],
+        "analyse": texte,
+        "source": source,
+    }
+
+=== FICHIER : generer_fiches.py ===
+"""Crée data/connaissances/fiches_metiers.json à partir de data/metiers.json."""
+import json
+from pathlib import Path
+
+from src.data_loader import charger_metiers, charger_orientation_lycee
+
+DESCRIPTIONS = {
+    1: "conçoit, écrit, teste et améliore des logiciels et des applications.",
+    2: "protège les systèmes informatiques et les réseaux contre les attaques et met en place des protections.",
+    3: "conçoit et entraîne des modèles d'intelligence artificielle qui apprennent à partir de données, par exemple pour reconnaître des images ou comprendre le langage.",
+    4: "conçoit et améliore des systèmes électriques et électroniques, comme des installations d'énergie ou des équipements.",
+    5: "conçoit et suit la construction de bâtiments, de routes, de ponts et d'autres ouvrages.",
+    6: "étudie les êtres vivants et leur fonctionnement, en laboratoire ou sur le terrain.",
+    7: "organise et dirige l'activité d'une entreprise ou d'un service : budget, équipes et organisation.",
+    8: "crée des visuels comme des logos, des affiches ou des interfaces pour communiquer une idée ou une marque.",
+    9: "crée des sites et des applications web, de la partie visible à la partie technique.",
+    10: "surveille les systèmes, détecte les failles et les incidents de sécurité et propose des corrections.",
+    11: "analyse de grandes quantités de données avec des statistiques et de la programmation pour aider à prendre des décisions.",
+    12: "conçoit des systèmes qui font fonctionner des machines automatiquement, comme des robots ou des chaînes de production.",
+}
+
+DOMAINES_ETUDES = {
+    1: "informatique, développement logiciel",
+    2: "informatique, réseaux et sécurité des systèmes",
+    3: "informatique et mathématiques appliquées",
+    4: "génie électrique et électronique",
+    5: "génie civil et construction",
+    6: "biologie et sciences de la vie",
+    7: "gestion et économie",
+    8: "design et communication visuelle",
+    9: "informatique et développement web",
+    10: "informatique, réseaux et sécurité des systèmes",
+    11: "mathématiques, statistiques et informatique",
+    12: "automatisation, électronique et robotique",
+}
+
+noms_filieres = {f["id"]: f["nom"] for f in charger_orientation_lycee()}
+fiches = []
+
+for m in charger_metiers():
+    filieres = ", ".join(
+        noms_filieres.get(i, i) for i in m["filieres_associees"]
+    )
+    contenu = (
+        f"Métier : {m['nom']}. Ce professionnel "
+        f"{DESCRIPTIONS.get(m['id'], 'exerce ce métier.')} "
+        f"Compétences utiles : {', '.join(m['competences'])}. "
+        f"Filières du lycée associées dans notre base : {filieres}. "
+        "Après le lycée, ce métier se prépare en général dans ce domaine "
+        f"d'études : {DOMAINES_ETUDES.get(m['id'], 'à préciser')} "
+        "(indication générale, sans école, condition d'admission ni durée). "
+        "Les études précises, les débouchés et le marché du travail au Maroc "
+        "ne sont pas renseignés dans notre base et doivent être vérifiés."
+    )
+    fiches.append({
+        "titre": f"Fiche métier : {m['nom']}",
+        "contenu": contenu,
+        "source": None,
+        "type_source": "complementaire",
+        "date_verification": None,
+        "statut": "a_verifier",
+    })
+
+sortie = Path("data") / "connaissances" / "fiches_metiers.json"
+sortie.write_text(
+    json.dumps(fiches, ensure_ascii=False, indent=2), encoding="utf-8"
+)
+print(f"{len(fiches)} fiches créées dans {sortie}")
+
+=== FICHIER : main.py ===
+
+from pathlib import Path
+import unicodedata
+
+from src.scoring import (
+    recommander,
+    detecter_profils_a_explorer
+)
+
+from src.ai_explainer import expliquer_recommandations
+from src.data_loader import charger_metiers_par_filiere
+
+from src.interest_questions import (
+    saisir_interets_details,
+    saisir_priorites_interets
+)
+
+from src.bulletin_analyzer import analyser_bulletin_pdf
+
+
+# =========================================================
+# 1. NORMALISATION DES TEXTES
+# =========================================================
+
+def normaliser_texte(texte):
+    """Supprime les accents et uniformise le texte."""
+
+    texte = str(texte).strip().lower()
+    texte = unicodedata.normalize("NFD", texte)
+
+    texte = "".join(
+        caractere
+        for caractere in texte
+        if unicodedata.category(caractere) != "Mn"
+    )
+
+    return texte
+
+
+# =========================================================
+# 2. NORMALISATION DES NOTES PDF
+# =========================================================
+
+def normaliser_notes_pdf(notes_pdf):
+    """Nettoie les matières et les notes extraites du PDF."""
+
+    notes_normalisees = {}
+
+    correspondances = {
+        "math": "Mathématiques",
+        "mathematique": "Mathématiques",
+        "mathematiques": "Mathématiques",
+        "francais": "Français",
+        "arabe": "Arabe",
+        "anglais": "Anglais",
+        "physique": "Physique-chimie",
+        "physique chimie": "Physique-chimie",
+        "physique-chimie": "Physique-chimie",
+        "svt": "SVT",
+        "sciences de la vie et de la terre": "SVT",
+        "histoire": "Histoire-Géographie",
+        "geographie": "Histoire-Géographie",
+        "histoire geographie": "Histoire-Géographie",
+        "histoire-geographie": "Histoire-Géographie",
+        "education islamique": "Éducation islamique",
+        "informatique": "Informatique",
+        "education physique": "Éducation physique",
+        "sport": "Éducation physique"
+    }
+
+    for matiere, note in notes_pdf.items():
+
+        matiere_originale = str(matiere).strip()
+        matiere_normalisee = normaliser_texte(matiere_originale)
+
+        nom_final = correspondances.get(
+            matiere_normalisee,
+            matiere_originale
+        )
+
+        try:
+            valeur = float(note)
+
+            if 0 <= valeur <= 20:
+                notes_normalisees[nom_final] = valeur
+
+        except (TypeError, ValueError):
+            continue
+
+    return notes_normalisees
+
+
+# =========================================================
+# 3. DEMANDER UN CHOIX
+# =========================================================
+
+def demander_choix(message, choix_valides):
+
+    while True:
+
+        choix = input(message).strip()
+
+        if choix in choix_valides:
+            return choix
+
+        print("Choix invalide. Réessayez.")
+
+
+# =========================================================
+# 4. SAISIE MANUELLE DES NOTES
+# =========================================================
+
+def saisir_notes():
+
+    notes = {}
+
+    print("\n" + "=" * 50)
+    print("SAISIE DES NOTES")
+    print("=" * 50)
+
+    print("Saisissez vos notes sur 20.")
+    print("Tapez 'fin' lorsque vous avez terminé.\n")
+
+    while True:
+
+        matiere = input("Nom de la matière : ").strip()
+
+        if normaliser_texte(matiere) == "fin":
+            break
+
+        if not matiere:
+            print("Le nom de la matière ne peut pas être vide.")
+            continue
+
+        while True:
+
+            valeur = input(
+                f"Note en {matiere} (sur 20) : "
+            ).strip().replace(",", ".")
+
+            try:
+                note = float(valeur)
+
+                if not 0 <= note <= 20:
+                    print("La note doit être comprise entre 0 et 20.")
+                    continue
+
+                notes[matiere] = note
+                break
+
+            except ValueError:
+                print("Veuillez saisir une note numérique.")
+
+    if not notes:
+        print("Aucune note saisie.")
+
+    return notes
+
+
+# =========================================================
+# 5. IMPORTATION DU BULLETIN PDF
+# =========================================================
+
+def importer_bulletin():
+
+    print("\n" + "=" * 50)
+    print("IMPORTATION DU BULLETIN SCOLAIRE")
+    print("=" * 50)
+
+    chemin = input(
+        "Entrez le chemin complet de votre bulletin PDF : "
+    ).strip().strip('"')
+
+    fichier = Path(chemin)
+
+    if not fichier.is_file():
+        print("Erreur : fichier introuvable.")
+        return {}
+
+    if fichier.suffix.lower() != ".pdf":
+        print("Erreur : le fichier doit être au format PDF.")
+        return {}
+
+    try:
+
+        # Analyse complète du bulletin.
+        donnees = analyser_bulletin_pdf(str(fichier))
+
+        if not isinstance(donnees, dict):
+            print("Format de données du bulletin invalide.")
+            return {}
+
+        # CORRECTION : récupérer uniquement les notes des matières.
+        notes_pdf = donnees.get("notes", {})
+
+        if not notes_pdf:
+            print("Aucune note n'a été détectée dans le bulletin.")
+            return {}
+
+        notes = normaliser_notes_pdf(notes_pdf)
+
+        if not notes:
+            print("Aucune note valide n'a été extraite.")
+            return {}
+
+        print("\nNotes détectées :")
+
+        for matiere, note in notes.items():
+            print(f"- {matiere} : {note}/20")
+
+        moyenne = donnees.get("moyenne_generale")
+
+        if moyenne is not None:
+            print(f"\nMoyenne générale : {moyenne}/20")
+
+        print(f"Nombre de matières : {len(notes)}")
+
+        return notes
+
+    except Exception as erreur:
+
+        print(f"Erreur pendant l'analyse du bulletin : {erreur}")
+        return {}
+
+
+# =========================================================
+# 6. VÉRIFIER ET CORRIGER LES NOTES
+# =========================================================
+
+def verifier_corriger_notes(notes):
+
+    notes = dict(notes)
+
+    while True:
+
+        print("\n" + "=" * 50)
+        print("VÉRIFICATION DES NOTES")
+        print("=" * 50)
+
+        for i, (matiere, note) in enumerate(notes.items(), start=1):
+            print(f"{i}. {matiere} : {note}/20")
+
+        print("\n1. Confirmer les notes")
+        print("2. Corriger une note")
+        print("3. Ajouter une matière")
+        print("4. Supprimer une matière")
+
+        choix = demander_choix(
+            "\nVotre choix : ",
+            ["1", "2", "3", "4"]
+        )
+
+        if choix == "1":
+            return notes
+
+        elif choix == "2":
+
+            matiere = input(
+                "Nom exact de la matière à corriger : "
+            ).strip()
+
+            if matiere not in notes:
+                print("Cette matière n'existe pas.")
+                continue
+
+            while True:
+
+                valeur = input(
+                    "Nouvelle note sur 20 : "
+                ).strip().replace(",", ".")
+
+                try:
+                    note = float(valeur)
+
+                    if 0 <= note <= 20:
+                        notes[matiere] = note
+                        break
+
+                    print("La note doit être entre 0 et 20.")
+
+                except ValueError:
+                    print("Veuillez saisir un nombre valide.")
+
+        elif choix == "3":
+
+            matiere = input(
+                "Nom de la nouvelle matière : "
+            ).strip()
+
+            if not matiere:
+                print("Nom invalide.")
+                continue
+
+            valeur = input(
+                "Note sur 20 : "
+            ).strip().replace(",", ".")
+
+            try:
+                note = float(valeur)
+
+                if 0 <= note <= 20:
+                    notes[matiere] = note
+                else:
+                    print("La note doit être entre 0 et 20.")
+
+            except ValueError:
+                print("Veuillez saisir un nombre valide.")
+
+        elif choix == "4":
+
+            matiere = input(
+                "Nom exact de la matière à supprimer : "
+            ).strip()
+
+            if matiere in notes:
+                del notes[matiere]
+                print("Matière supprimée.")
+            else:
+                print("Cette matière n'existe pas.")
+
+
+# =========================================================
+# 7. CHOISIR LA SOURCE DES NOTES
+# =========================================================
+
+def choisir_source_notes():
+
+    print("\nComment souhaitez-vous fournir vos notes ?")
+    print("1. Saisie manuelle")
+    print("2. Importer un bulletin PDF")
+
+    choix = demander_choix(
+        "Votre choix : ",
+        ["1", "2"]
+    )
+
+    if choix == "1":
+        notes = saisir_notes()
+
+    else:
+        notes = importer_bulletin()
+
+        if not notes:
+            print("\nL'importation n'a pas abouti.")
+            print("Vous pouvez saisir vos notes manuellement.")
+            notes = saisir_notes()
+
+    if not notes:
+        return {}
+
+    return verifier_corriger_notes(notes)
+
+
+# =========================================================
+# 8. CONVERSION DU SCORE SUR 100
+# =========================================================
+
+def score_sur_100(score):
+
+    try:
+        score = float(score)
+
+        if 0 <= score <= 1:
+            return round(score * 100, 1)
+
+        return round(score, 1)
+
+    except (TypeError, ValueError):
+        return 0
+
+
+# =========================================================
+# 9. AFFICHER LES RECOMMANDATIONS
+# =========================================================
+
+def afficher_recommandations(resultats):
+
+    print("\n" + "=" * 60)
+    print("RECOMMANDATIONS DE WIJHA")
+    print("=" * 60)
+
+    if not resultats:
+        print("Aucune filière recommandée.")
+        return
+
+    for i, resultat in enumerate(resultats, start=1):
+
+        nom = (
+            resultat.get("nom")
+            or resultat.get("filiere")
+            or resultat.get("id")
+            or "Filière inconnue"
+        )
+
+        score = score_sur_100(resultat.get("score", 0))
+
+        print(f"\n{i}. {nom}")
+        print(f"   Score global : {score}/100")
+
+        if "score_notes" in resultat:
+            print(
+                f"   Score scolaire : "
+                f"{resultat['score_notes']}"
+            )
+
+        if "score_interets" in resultat:
+            print(
+                f"   Score intérêts : "
+                f"{resultat['score_interets']}"
+            )
+
+        if "score_priorites" in resultat:
+            print(
+                f"   Score priorités : "
+                f"{resultat['score_priorites']}"
+            )
+
+
+# =========================================================
+# 10. AFFICHER LES MÉTIERS
+# =========================================================
+
+def afficher_metiers(resultats):
+
+    print("\n" + "=" * 60)
+    print("MÉTIERS ASSOCIÉS AUX FILIÈRES")
+    print("=" * 60)
+
+    for resultat in resultats or []:
+
+        identifiant = resultat.get("id")
+
+        nom_filiere = (
+            resultat.get("nom")
+            or resultat.get("filiere")
+            or identifiant
+            or "Filière inconnue"
+        )
+
+        print(f"\nFilière : {nom_filiere}")
+
+        if not identifiant:
+            print("Identifiant de filière indisponible.")
+            continue
+
+        try:
+
+            metiers = charger_metiers_par_filiere(identifiant)
+
+            if not metiers:
+                print("Aucun métier associé dans la base de données.")
+                continue
+
+            for metier in metiers:
+
+                if isinstance(metier, dict):
+
+                    nom = (
+                        metier.get("nom")
+                        or metier.get("titre")
+                        or "Métier"
+                    )
+
+                    description = metier.get("description", "")
+
+                    print(f"- {nom}")
+
+                    if description:
+                        print(f"  {description}")
+
+                else:
+                    print(f"- {metier}")
+
+        except Exception as erreur:
+            print(f"Impossible de charger les métiers : {erreur}")
+
+
+# =========================================================
+# 11. AFFICHER LES PROFILS À EXPLORER
+# =========================================================
+
+def afficher_profils_a_explorer(interets):
+
+    print("\n" + "=" * 60)
+    print("PROFILS À EXPLORER")
+    print("=" * 60)
+
+    try:
+
+        profils = detecter_profils_a_explorer(interets)
+
+        if not profils:
+            print("Aucun profil supplémentaire détecté.")
+            return
+
+        for profil in profils:
+
+            if isinstance(profil, dict):
+
+                nom = (
+                    profil.get("nom")
+                    or profil.get("domaine")
+                    or profil.get("profil")
+                    or "Profil"
+                )
+
+                print(f"- {nom}")
+
+                description = profil.get("description")
+
+                if description:
+                    print(f"  {description}")
+
+            else:
+                print(f"- {profil}")
+
+    except Exception as erreur:
+        print(f"Impossible d'afficher les profils : {erreur}")
+
+
+# =========================================================
+# 12. FONCTION PRINCIPALE
+# =========================================================
+
+def main():
+
+    print("\n" + "=" * 60)
+    print("BIENVENUE DANS WIJHA")
+    print("Votre assistant intelligent d'orientation scolaire")
+    print("=" * 60)
+
+    # Choix du niveau scolaire
+
+    print("\nQuel est votre niveau scolaire ?")
+    print("1. Collège")
+    print("2. Lycée")
+    print("3. Autre niveau (non disponible pour le moment)")
+
+    choix_niveau = demander_choix(
+        "\nVotre choix : ",
+        ["1", "2"]
+    )
+
+    if choix_niveau == "1":
+        niveau = "college"
+        print("\nNiveau sélectionné : Collège")
+
+    else:
+        niveau = "lycee"
+        print("\nNiveau sélectionné : Lycée")
+
+    # Saisie ou importation des notes
+
+    notes = choisir_source_notes()
+
+    if not notes:
+        print("\nImpossible de continuer sans notes.")
+        return
+
+    # Questionnaire des intérêts
+
+    print("\n" + "=" * 60)
+    print("QUESTIONNAIRE DES INTÉRÊTS")
+    print("=" * 60)
+
+    interets = saisir_interets_details(
+        niveau=niveau
+    )
+
+    if not interets:
+        print("Aucun intérêt renseigné.")
+        return
+
+    # Classement des priorités
+
+    print("\n" + "=" * 60)
+    print("CLASSEMENT DES PRIORITÉS")
+    print("=" * 60)
+
+    priorites = saisir_priorites_interets(
+        niveau=niveau,
+        nombre=3
+    )
+
+    if not priorites:
+        print("Aucune priorité classée.")
+
+    # Calcul des recommandations
+
+    print("\n" + "=" * 60)
+    print("CALCUL DES RECOMMANDATIONS")
+    print("=" * 60)
+
+    try:
+
+        resultats = recommander(
+            notes=notes,
+            interets=interets,
+            niveau=niveau,
+            nombre=3,
+            priorites=priorites
+        )
+
+    except Exception as erreur:
+
+        print(
+            f"Erreur pendant le calcul des recommandations : {erreur}"
+        )
+        return
+
+    if not resultats:
+        print("Aucune recommandation n'a été générée.")
+        return
+
+    # Affichage des recommandations
+
+    afficher_recommandations(resultats)
+
+    # Affichage des métiers
+
+    afficher_metiers(resultats)
+
+    # Profils complémentaires
+
+    afficher_profils_a_explorer(interets)
+
+    # Analyse par intelligence artificielle
+
+    print("\n" + "=" * 60)
+    print("ANALYSE INTELLIGENTE DE VOTRE PROFIL")
+    print("=" * 60)
+
+    try:
+
+        explications = expliquer_recommandations(
+            notes,
+            interets,
+            resultats,
+            priorites
+        )
+
+    except Exception as erreur:
+
+        print(f"Erreur pendant l'analyse IA : {erreur}")
+        explications = None
+
+    print("\nAnalyse terminée.")
+
+    return explications
+
+
+# =========================================================
+# 13. LANCEMENT DU PROGRAMME
+# =========================================================
+
+if __name__ == "__main__":
+    main()
+
+
+=== FICHIER : README.md ===
+﻿# WIJHA – IA d'orientation scolaire au Maroc
+
+Assistant qui recommande des filières du lycée à partir des notes et des
+intérêts d'un élève de tronc commun, explique les résultats et répond aux
+questions sur les métiers. **L'IA conseille, l'élève décide.**
+
+## Fonctionnement
+- **Recommandation** : un calcul transparent combine les notes (coefficients
+  par filière) et les intérêts. Le résultat est reproductible.
+- **Explications et chat** : un modèle de langage local (Ollama, `qwen3.5:4b`)
+  explique les résultats et répond à partir d'une base de connaissances
+  (`data/connaissances/`), avec un statut de fiabilité pour chaque document.
+- **Bulletins** : lecture des bulletins PDF contenant du texte (pas les photos).
+- **Données** : le modèle tourne sur l'ordinateur ; rien n'est envoyé à un tiers.
+
+## Installation
+```bash
+python -m venv venv
+venv\Scripts\activate
+pip install -r requirements.txt
+ollama pull qwen3.5:4b
+```
+
+## Configuration (fichier `.env`, jamais sur GitHub)
+```
+OLLAMA_MODEL=qwen3.5:4b
+AI_TIMEOUT=30
+```
+
+## Lancement
+```bash
+uvicorn api:app --host 0.0.0.0 --port 8000
+```
+Documentation des routes : http://localhost:8000/docs
+
+## Routes principales
+- `POST /recommander` : notes + intérêts -> filières classées et explication
+- `GET /api/v1/dashboard`, `POST /api/v1/school-reports`,
+  `POST /api/v1/assistant/messages` : routes utilisées par le front-end
+- `POST /api/v1/demo/profil` : remplit le profil de démonstration
+
+## Tests
+```bash
+pytest
+```
+
+## Base de connaissances
+Les fiches métiers sont générées avec `python -m generer_fiches`.
+Elles sont au statut `a_verifier` : elles doivent être vérifiées auprès d'une
+source officielle avant d'être présentées comme confirmées.
+
+## Limites actuelles
+- Version de démonstration : une seule session, sans comptes ni authentification.
+- Les filières, coefficients et métiers sont des hypothèses de travail à valider.
+- Seuls les bulletins PDF avec texte sont lus.
+
+
+=== FICHIER : requirements.txt ===
+python-dotenv
+pymupdf
+pytest
+fastapi
+uvicorn
+python-multipart
+
+=== FICHIER : src/__init__.py ===
+
+
+=== FICHIER : src/ai_explainer.py ===
+import json
+import re
+import urllib.request
+import urllib.error
+
+
+from src.config import OLLAMA_URL, OLLAMA_MODEL as MODEL, AI_TIMEOUT
+
+
+DESCRIPTIONS_INTERETS = {
+    "science": "les sciences et la découverte",
+    "tech": "la technologie et les systèmes techniques",
+    "langues": "les langues et la communication",
+    "societe": "la société et les sciences humaines",
+    "creativite": "la créativité et la conception",
+    "sante": "la santé et le vivant",
+    "commerce": "le commerce et la gestion",
+    "programmation": "la programmation et le développement informatique",
+    "cybersecurite": "la cybersécurité et la protection informatique",
+    "electronique": "l'électronique et les systèmes techniques"
+}
+
+
+def convertir_score_100(valeur):
+    """Convertit un score entre 0 et 1 ou déjà sur 100."""
+
+    if valeur is None:
+        return None
+
+    valeur = float(valeur)
+
+    if 0 <= valeur <= 1:
+        return round(valeur * 100, 1)
+
+    return round(valeur, 1)
+
+
+def nom_domaine(categorie):
+    """Retourne un nom lisible pour un domaine."""
+
+    return DESCRIPTIONS_INTERETS.get(
+        categorie,
+        str(categorie).replace("_", " ")
+    )
+
+
+def preparer_faits(notes, interets, resultats, priorites=None):
+    """Prépare les informations calculées par Python."""
+
+    if priorites is None:
+        priorites = []
+
+    faits = {
+        "notes": notes,
+        "interets": interets,
+        "priorites_classees": [
+            {
+                "rang": rang,
+                "categorie": categorie,
+                "nom": nom_domaine(categorie)
+            }
+            for rang, categorie in enumerate(priorites, start=1)
+        ],
+        "recommandations": []
+    }
+
+    for resultat in resultats:
+
+        faits["recommandations"].append({
+            "id": resultat.get("id"),
+            "filiere": resultat.get("nom", "Filière inconnue"),
+            "score_global_sur_100": convertir_score_100(
+                resultat.get("score")
+            ),
+            "score_notes_sur_100": convertir_score_100(
+                resultat.get("score_notes")
+            ),
+            "score_interets_sur_100": convertir_score_100(
+                resultat.get("score_interets")
+            ),
+            "score_priorites_sur_100": convertir_score_100(
+                resultat.get("score_priorites")
+            ),
+            "couverture_notes": resultat.get("couverture_notes"),
+            "couverture_interets": resultat.get("couverture_interets"),
+            "couverture_globale": resultat.get("couverture"),
+            "points_attention": resultat.get("points_attention", []),
+            "donnees_suffisantes": resultat.get(
+                "donnees_suffisantes", False
+            )
+        })
+
+    return faits
+
+
+def analyser_niveau_notes(notes):
+    """Interprète les notes selon les seuils du projet."""
+
+    analyse = {}
+
+    for matiere, note in notes.items():
+
+        if note <= 5:
+            niveau = "Difficulté importante"
+
+        elif note <= 10:
+            niveau = "Point à améliorer"
+
+        elif note <= 13:
+            niveau = "Niveau intermédiaire"
+
+        elif note <= 16:
+            niveau = "Bon résultat"
+
+        else:
+            niveau = "Très bon résultat"
+
+        analyse[matiere] = {
+            "note": note,
+            "niveau": niveau
+        }
+
+    return analyse
+
+
+def verifier_conseils(conseils):
+    """Vérifie la présence des cinq sections et leur contenu."""
+
+    if not conseils or not conseils.strip():
+        return False
+
+    titres = re.findall(
+        r"(?m)^###\s*([1-5])[.)]\s+.+$",
+        conseils
+    )
+
+    numeros = [int(numero) for numero in titres]
+
+    if numeros != [1, 2, 3, 4, 5]:
+        return False
+
+    sections = re.split(
+        r"(?m)^###\s*[1-5][.)]\s+.+$",
+        conseils
+    )
+
+    contenus = sections[1:]
+
+    for contenu in contenus:
+        if len(contenu.strip()) < 50:
+            return False
+
+    fin = conseils.rstrip()
+
+    if not fin.endswith((".", "!", "?", "»", ")", '"')):
+        return False
+
+    return True
+
+
+def appeler_ollama(prompt):
+    """Envoie une demande à Ollama et récupère sa réponse."""
+
+    donnees = {
+        "model": MODEL,
+        "prompt": prompt,
+        "stream": False,
+        "think": False,
+        "options": {
+            "num_predict": 1800,
+            "temperature": 0.2
+        }
+    }
+
+    requete = urllib.request.Request(
+        OLLAMA_URL,
+        data=json.dumps(donnees).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST"
+    )
+
+    with urllib.request.urlopen(requete, timeout=AI_TIMEOUT) as reponse:
+        resultat = json.loads(
+            reponse.read().decode("utf-8")
+        )
+
+    return resultat.get("response", "").strip()
+
+
+def generer_conseils(notes, interets, resultats=None, priorites=None):
+    """
+    Génère cinq conseils personnalisés avec Qwen.
+
+    Les priorités sont facultatives pour conserver
+    la compatibilité avec les anciens appels.
+    """
+
+    if resultats is None:
+        resultats = []
+
+    if priorites is None:
+        priorites = []
+
+    interets_tries = sorted(
+        interets.items(),
+        key=lambda element: element[1],
+        reverse=True
+    )
+
+    interets_forts = [
+        nom_domaine(categorie)
+        for categorie, valeur in interets_tries
+        if valeur >= 4
+    ]
+
+    interets_faibles = [
+        nom_domaine(categorie)
+        for categorie, valeur in interets_tries
+        if valeur <= 2
+    ]
+
+    profil_interets = {
+        "interets_declares": interets,
+        "domaines_forts_selon_les_notes": interets_forts,
+        "domaines_moins_attirants": interets_faibles
+    }
+
+    priorites_classees = [
+        {
+            "rang": rang,
+            "categorie": categorie,
+            "nom": nom_domaine(categorie)
+        }
+        for rang, categorie in enumerate(priorites, start=1)
+    ]
+
+    analyse_notes = analyser_niveau_notes(notes)
+
+    faits = preparer_faits(
+        notes,
+        interets,
+        resultats,
+        priorites
+    )
+
+    prompt = f"""
+Tu es une intelligence artificielle qui aide les élèves
+à réfléchir à leur orientation scolaire au Maroc.
+
+Tu es un assistant numérique.
+Tu ne prétends pas être un conseiller humain,
+un professionnel officiel ou un représentant d'un établissement.
+
+PROFIL DE L'ELEVE :
+
+NOTES :
+{json.dumps(notes, ensure_ascii=False, indent=2)}
+
+INTERPRETATION DES NOTES CALCULEE PAR PYTHON :
+{json.dumps(analyse_notes, ensure_ascii=False, indent=2)}
+
+INTERETS DECLARES DANS LE QUESTIONNAIRE :
+{json.dumps(profil_interets, ensure_ascii=False, indent=2)}
+
+PRIORITES CLASSEES PAR L'ELEVE :
+{json.dumps(priorites_classees, ensure_ascii=False, indent=2)}
+
+RECOMMANDATIONS CALCULEES PAR PYTHON :
+{json.dumps(faits["recommandations"], ensure_ascii=False, indent=2)}
+
+REGLE TRES IMPORTANTE SUR LES PRIORITES :
+
+Les priorités classées représentent les trois domaines
+que l'élève préfère réellement, dans l'ordre choisi.
+
+Elles sont plus importantes pour personnaliser les conseils
+que les simples notes du questionnaire.
+
+Tu dois respecter cet ordre :
+
+- Rang 1 : domaine préféré numéro 1.
+- Rang 2 : domaine préféré numéro 2.
+- Rang 3 : domaine préféré numéro 3.
+
+Ne remplace jamais ces priorités par les domaines ayant
+simplement obtenu une note élevée dans le questionnaire.
+
+Si tous les intérêts ont une note de 5/5,
+cela ne signifie pas que tous les domaines sont préférés
+de la même manière.
+
+Dans ce cas, utilise le classement des trois priorités
+pour identifier les véritables préférences de l'élève.
+
+EXEMPLE :
+Si les priorités sont :
+1. Électronique
+2. Programmation
+3. Commerce
+
+Tu dois présenter l'électronique comme première préférence,
+la programmation comme deuxième et le commerce comme troisième.
+
+Tu ne dois pas remplacer ce classement par cybersécurité,
+sciences ou santé simplement parce que ces domaines
+ont aussi obtenu une note de 5/5.
+
+TA MISSION :
+
+Rédige exactement cinq conseils personnalisés,
+concrets, utiles et complets.
+
+EXPLICATION DES FILIERES :
+
+- Explique pourquoi chaque filière apparaît dans les recommandations.
+- Utilise les scores et les informations fournis par Python.
+- Respecte les priorités de l'élève.
+- Tiens compte des intérêts déclarés et des résultats scolaires.
+- Mentionne les points d'attention lorsqu'ils existent.
+- Si les données sont insuffisantes, explique cette limite.
+- Ne crée aucune correspondance entre une matière et une filière
+  si les données ne permettent pas de l'établir.
+- Ne transforme pas un score en garantie d'admission ou de réussite.
+- Respecte exactement l'ordre des recommandations Python.
+- Ne propose pas de nouveau classement.
+- Si aucune recommandation n'est fournie, indique que cette
+  explication détaillée n'est pas disponible.
+
+PERSONNALISATION :
+
+- Commence par les trois priorités classées.
+- Donne la priorité au rang 1, puis au rang 2 et au rang 3.
+- Utilise les intérêts de niveau 4 ou 5 comme informations complémentaires.
+- Propose des activités concrètes liées aux priorités.
+- Ne privilégie pas les domaines notés 1 ou 2.
+- Ne considère jamais un intérêt faible comme une faiblesse.
+- Si aucune priorité n'est fournie, utilise les intérêts déclarés.
+- Adresse-toi directement à l'élève en utilisant "tu".
+- Utilise des formulations neutres qui ne supposent pas son genre.
+
+REGLES DE FIABILITE :
+
+1. Ne suppose jamais le genre de l'élève.
+2. Ne prétends pas être un conseiller humain.
+3. N'invente aucun établissement, université ou organisme.
+4. Ne cite aucun site internet ou plateforme particulière.
+5. Ne recommande aucun concours ou programme non vérifié.
+6. Ne prétends pas qu'une formation est gratuite sans preuve.
+7. Ne donne pas de conditions officielles d'admission non vérifiées.
+8. Ne garantis jamais une réussite scolaire ou professionnelle.
+9. N'invente pas de lieux, d'événements ou d'activités existants.
+10. Si une information n'est pas connue, ne l'invente pas.
+
+REGLES D'INTERPRETATION DES NOTES :
+
+- Respecte obligatoirement les niveaux calculés par Python.
+- Une note de 0 à 5 signifie : difficulté importante.
+- Une note de 6 à 10 signifie : point à améliorer.
+- Une note de 11 à 13 signifie : niveau intermédiaire.
+- Une note de 14 à 16 signifie : bon résultat.
+- Une note de 17 à 20 signifie : très bon résultat.
+- Ne qualifie jamais une note de 10/20 de grande maîtrise.
+- Ne présente jamais une difficulté comme un bon résultat.
+- Ne modifie jamais les niveaux calculés par Python.
+- Propose des conseils adaptés aux matières à améliorer.
+- Ne transforme pas une note en jugement sur les capacités de l'élève.
+
+REGLES TECHNIQUES :
+
+- Python calcule les scores et classe les filières.
+- Ne recalcule aucun score.
+- Ne classe aucune filière.
+- Ne modifie pas les recommandations.
+- Ne répète pas inutilement les notes.
+- Ne juge pas les capacités de l'élève.
+- Les scores ne garantissent ni admission ni réussite.
+- Utilise un français simple et naturel.
+
+FORMAT OBLIGATOIRE :
+
+### 1. Découvrir mes domaines préférés
+### 2. Réaliser un projet adapté à mes intérêts
+### 3. Développer mes compétences
+### 4. Apprendre gratuitement
+### 5. Réfléchir à mon orientation
+
+CONSIGNES POUR LES CINQ PARTIES :
+
+PARTIE 1 :
+Présente les trois priorités dans leur ordre exact.
+Propose des activités pour découvrir ces domaines.
+
+PARTIE 2 :
+Propose un petit projet personnel qui combine
+si possible les trois priorités de l'élève.
+
+PARTIE 3 :
+Tiens compte des matières à améliorer et des bons résultats.
+Propose des exercices et des méthodes de travail concrètes.
+
+PARTIE 4 :
+Explique comment rechercher des ressources pédagogiques
+et comment vérifier leur coût et leurs conditions d'accès.
+Ne cite aucun site ou organisme particulier.
+
+PARTIE 5 :
+Aide l'élève à réfléchir à ses choix futurs.
+Encourage la comparaison des métiers et des domaines d'études.
+Explique les filières recommandées en t'appuyant sur les données Python.
+Ne prends jamais la décision à sa place.
+
+OBLIGATIONS FINALES :
+
+- Chaque partie doit être suffisamment développée.
+- Chaque partie doit contenir au moins deux phrases utiles.
+- Les cinq parties doivent être différentes.
+- Termine complètement la cinquième partie.
+- Ne coupe pas ta réponse.
+- N'ajoute aucun commentaire après la cinquième partie.
+
+Python calcule et recommande.
+L'IA conseille, mais ne décide jamais.
+"""
+
+    for tentative in range(2):
+
+        try:
+            prompt_actuel = prompt
+
+            if tentative == 1:
+                prompt_actuel += """
+
+ATTENTION : TA REPONSE PRECEDENTE ETAIT INCOMPLETE
+OU NE RESPECTAIT PAS LE FORMAT.
+
+Recommence entièrement.
+Produis cinq sections complètes.
+Respecte les cinq titres obligatoires.
+Respecte exactement les trois priorités classées.
+N'invente aucune information.
+"""
+
+            conseils = appeler_ollama(prompt_actuel)
+
+            if verifier_conseils(conseils):
+                return conseils
+
+            print(
+                "\nRéponse incomplète ou format invalide. "
+                "Nouvelle tentative..."
+            )
+
+        except (
+            urllib.error.URLError,
+            json.JSONDecodeError,
+            TimeoutError
+        ) as erreur:
+
+            if tentative == 1:
+                raise RuntimeError(
+                    "Impossible d'obtenir une réponse valide de Qwen."
+                ) from erreur
+
+            print(
+                "\nErreur pendant la génération. "
+                "Nouvelle tentative..."
+            )
+
+    raise RuntimeError(
+        "Qwen n'a pas produit cinq conseils complets "
+        "après deux tentatives."
+    )
+
+
+def conseils_secours(interets, resultats=None, priorites=None):
+    """Fournit des conseils si Qwen est indisponible."""
+
+    if resultats is None:
+        resultats = []
+
+    if priorites is None:
+        priorites = []
+
+    domaines = [
+        nom_domaine(categorie)
+        for categorie in priorites
+    ]
+
+    if not domaines:
+        domaines = [
+            nom_domaine(categorie)
+            for categorie, valeur in interets.items()
+            if valeur >= 4
+        ]
+
+    lignes = [
+        "### 1. Découvrir mes domaines préférés",
+        ""
+    ]
+
+    if domaines:
+        lignes.append(
+            "Tes domaines préférés, dans l'ordre choisi, sont : "
+            + ", ".join(domaines) + "."
+        )
+    else:
+        lignes.append(
+            "Explore plusieurs domaines pour découvrir "
+            "ce qui t'intéresse le plus."
+        )
+
+    lignes.extend([
+        "Essaie plusieurs activités courtes pour découvrir ce qui te plaît.",
+        "",
+        "### 2. Réaliser un projet adapté à mes intérêts",
+        "",
+        "Choisis un petit projet personnel en rapport avec tes priorités.",
+        "Avance étape par étape et note ce que tu apprends.",
+        "",
+        "### 3. Développer mes compétences",
+        "",
+        "Consacre régulièrement du temps aux matières que tu souhaites améliorer.",
+        "Commence par de petits exercices adaptés à ton niveau.",
+        "",
+        "### 4. Apprendre gratuitement",
+        "",
+        "Recherche des ressources pédagogiques et vérifie toujours leur coût,",
+        "leurs conditions d'accès et leur contenu avant de commencer.",
+        "",
+        "### 5. Réfléchir à mon orientation",
+        ""
+    ])
+
+    if resultats:
+        lignes.append("Voici les filières proposées par l'analyse Python :")
+
+        for resultat in resultats:
+            nom = resultat.get("nom", "Filière inconnue")
+            score = convertir_score_100(resultat.get("score"))
+
+            lignes.append(f"- {nom} (score : {score}/100)")
+
+            points = resultat.get("points_attention", [])
+
+            if points:
+                lignes.append(
+                    "  Points à prendre en compte : "
+                    + ", ".join(points)
+                )
+
+    else:
+        lignes.append(
+            "Les recommandations détaillées ne sont pas disponibles "
+            "pour le moment."
+        )
+
+    lignes.extend([
+        "",
+        "Découvre plusieurs métiers et compare leurs activités",
+        "avec tes intérêts et les matières que tu apprécies.",
+        "Ces recommandations sont des pistes de réflexion,",
+        "pas une décision définitive.",
+        "",
+        "L'IA conseille, mais ne décide jamais."
+    ])
+
+    return "\n".join(lignes)
+
+
+def expliquer_recommandations(
+    notes,
+    interets,
+    resultats,
+    priorites=None
+):
+    """Affiche les résultats Python puis les conseils de Qwen."""
+
+    if priorites is None:
+        priorites = []
+
+    if not resultats:
+        return (
+            "Aucune recommandation disponible. "
+            "Veuillez renseigner davantage de notes et d'intérêts."
+        )
+
+    faits = preparer_faits(
+        notes,
+        interets,
+        resultats,
+        priorites
+    )
+
+    lignes = []
+
+    lignes.append("ANALYSE CALCULEE PAR PYTHON")
+    lignes.append("=" * 45)
+
+    lignes.append("\nNotes de l'élève :")
+
+    for matiere, note in notes.items():
+        lignes.append(f"- {matiere} : {note}/20")
+
+    lignes.append("\nInterprétation des notes :")
+
+    analyse_notes = analyser_niveau_notes(notes)
+
+    for matiere, information in analyse_notes.items():
+        lignes.append(
+            f"- {matiere} : {information['niveau']}"
+        )
+
+    lignes.append("\nIntérêts déclarés :")
+
+    for categorie, valeur in interets.items():
+        lignes.append(f"- {categorie} : {valeur}/5")
+
+    lignes.append("\nTrois priorités classées par l'élève :")
+
+    if priorites:
+        for rang, categorie in enumerate(priorites, start=1):
+            lignes.append(
+                f"{rang}. {nom_domaine(categorie)}"
+            )
+    else:
+        lignes.append("Aucune priorité classée.")
+
+    lignes.append("\nCLASSEMENT DES FILIERES")
+
+    for numero, resultat in enumerate(
+        faits["recommandations"], start=1
+    ):
+        lignes.append(f"\n{numero}. {resultat['filiere']}")
+
+        lignes.append(
+            f"Score global : {resultat['score_global_sur_100']}/100"
+        )
+
+        lignes.append(
+            f"Score des notes : {resultat['score_notes_sur_100']}"
+        )
+
+        lignes.append(
+            f"Score des intérêts : {resultat['score_interets_sur_100']}"
+        )
+
+        if resultat["score_priorites_sur_100"] is not None:
+            lignes.append(
+                "Score des priorités : "
+                f"{resultat['score_priorites_sur_100']}"
+            )
+
+        lignes.append(
+            f"Couverture des notes : {resultat['couverture_notes']}%"
+        )
+
+        lignes.append(
+            f"Couverture des intérêts : {resultat['couverture_interets']}%"
+        )
+
+        lignes.append(
+            f"Couverture globale : {resultat['couverture_globale']}%"
+        )
+
+        if resultat["points_attention"]:
+            lignes.append(
+                "Points d'attention : "
+                + ", ".join(resultat["points_attention"])
+            )
+        else:
+            lignes.append("Points d'attention : Aucun détecté")
+
+        lignes.append(
+            "Données suffisantes : "
+            + ("Oui" if resultat["donnees_suffisantes"] else "Non")
+        )
+
+    lignes.append("\n\nCONSEILS GENERES PAR QWEN")
+    lignes.append("=" * 45)
+    lignes.append("Génération des conseils en cours...")
+
+    try:
+        conseils = generer_conseils(
+            notes,
+            interets,
+            resultats,
+            priorites
+        )
+        lignes.append("\n" + conseils)
+
+    except (
+        RuntimeError,
+        urllib.error.URLError,
+        json.JSONDecodeError,
+        TimeoutError
+    ) as erreur:
+        lignes.append(
+            "\nQwen est indisponible ou sa réponse est invalide."
+        )
+        lignes.append(str(erreur))
+        lignes.append("\nCONSEILS DE SECOURS")
+        lignes.append("=" * 45)
+        lignes.append(
+            conseils_secours(interets, resultats, priorites)
+        )
+
+    return "\n".join(lignes)
+
+=== FICHIER : src/bulletin_analyzer.py ===
+
+import re
+from pathlib import Path
+
+import pymupdf
+
+
+def extraire_texte_pdf(chemin_pdf: str) -> str:
+    fichier = Path(chemin_pdf)
+
+    if not fichier.is_file():
+        raise FileNotFoundError(
+            f"Fichier introuvable : {chemin_pdf}"
+        )
+
+    if fichier.suffix.lower() != ".pdf":
+        raise ValueError(
+            "Le fichier doit être au format PDF."
+        )
+
+    with pymupdf.open(fichier) as document:
+        return "\n".join(
+            page.get_text("text")
+            for page in document
+        ).strip()
+
+
+def convertir_nombre(valeur: str):
+    try:
+        return float(
+            str(valeur).replace(",", ".").strip()
+        )
+    except (ValueError, AttributeError):
+        return None
+
+
+def extraire_donnees_bulletin(texte: str) -> dict:
+
+    lignes = [
+        ligne.strip()
+        for ligne in texte.splitlines()
+        if ligne.strip()
+    ]
+
+    matieres = {}
+
+    debut = next(
+        (
+            i for i, ligne in enumerate(lignes)
+            if "résultats par matière" in ligne.lower()
+        ),
+        None
+    )
+
+    # Extraction des matières du tableau
+    if debut is not None:
+
+        i = debut + 1
+
+        while i < len(lignes):
+
+            matiere = lignes[i]
+
+            if matiere.lower() == "total des coefficients":
+                break
+
+            if i + 3 >= len(lignes):
+                break
+
+            note = convertir_nombre(lignes[i + 1])
+            coefficient = convertir_nombre(lignes[i + 2])
+            moyenne_ponderee = convertir_nombre(lignes[i + 3])
+
+            valide = (
+                note is not None
+                and 0 <= note <= 20
+                and coefficient is not None
+                and coefficient > 0
+                and moyenne_ponderee is not None
+                and moyenne_ponderee >= 0
+            )
+
+            if valide:
+                matieres[matiere] = {
+                    "note": note,
+                    "coefficient": coefficient,
+                    "moyenne_ponderee": moyenne_ponderee
+                }
+
+                i += 4
+
+            else:
+                i += 1
+
+    # Repli pour les formats simples : Matière : note
+    if not matieres:
+
+        for ligne in lignes:
+
+            resultat = re.match(
+                r"^(.+?)\s*:\s*(\d{1,2}(?:[.,]\d+)?)\s*(?:/20)?$",
+                ligne
+            )
+
+            if resultat:
+
+                matiere = resultat.group(1).strip()
+                note = convertir_nombre(resultat.group(2))
+
+                if (
+                    note is not None
+                    and 0 <= note <= 20
+                ):
+                    matieres[matiere] = {
+                        "note": note,
+                        "coefficient": None,
+                        "moyenne_ponderee": None
+                    }
+
+    # Extraction du total des coefficients
+    total_coefficients = None
+
+    for i, ligne in enumerate(lignes):
+
+        if (
+            ligne.lower() == "total des coefficients"
+            and i + 1 < len(lignes)
+        ):
+            total_coefficients = convertir_nombre(
+                lignes[i + 1]
+            )
+            break
+
+    # Extraction de la moyenne générale
+    moyenne_generale = None
+
+    for i, ligne in enumerate(lignes):
+
+        if ligne.lower() == "moyenne générale":
+
+            if i + 1 < len(lignes):
+
+                resultat = re.search(
+                    r"\d{1,2}(?:[.,]\d+)?",
+                    lignes[i + 1]
+                )
+
+                if resultat:
+                    moyenne_generale = convertir_nombre(
+                        resultat.group()
+                    )
+
+            break
+
+    # Calcul de la moyenne pondérée
+    coefficients_disponibles = (
+        bool(matieres)
+        and all(
+            details["coefficient"] is not None
+            and details["moyenne_ponderee"] is not None
+            for details in matieres.values()
+        )
+    )
+
+    somme_coefficients = sum(
+        details["coefficient"]
+        for details in matieres.values()
+        if details["coefficient"] is not None
+    )
+
+    somme_ponderee = sum(
+        details["moyenne_ponderee"]
+        for details in matieres.values()
+        if details["moyenne_ponderee"] is not None
+    )
+
+    moyenne_calculee = None
+
+    if coefficients_disponibles and somme_coefficients > 0:
+        moyenne_calculee = round(
+            somme_ponderee / somme_coefficients,
+            2
+        )
+
+    # Matières fortes et matières à améliorer
+    matieres_fortes = [
+        nom
+        for nom, details in matieres.items()
+        if details["note"] >= 15
+    ]
+
+    matieres_a_ameliorer = [
+        nom
+        for nom, details in matieres.items()
+        if details["note"] < 12
+    ]
+
+    return {
+        "matieres": matieres,
+        "nombre_matieres": len(matieres),
+        "total_coefficients": total_coefficients,
+        "moyenne_generale": moyenne_generale,
+        "moyenne_calculee": moyenne_calculee,
+        "matieres_fortes": matieres_fortes,
+        "matieres_a_ameliorer": matieres_a_ameliorer
+    }
+
+
+def analyser_bulletin_pdf(chemin_pdf: str) -> dict:
+
+    texte = extraire_texte_pdf(chemin_pdf)
+
+    donnees = extraire_donnees_bulletin(texte)
+
+    notes = {
+        nom: details["note"]
+        for nom, details in donnees["matieres"].items()
+    }
+
+    return {
+        "texte_extrait": texte,
+        "notes": notes,
+        **donnees,
+        "nombre_notes": len(notes),
+        "analyse_possible": len(notes) > 0,
+        "message": (
+            "Données extraites. Vérification humaine nécessaire."
+            if notes
+            else "Aucune note reconnue. Le bulletin doit être vérifié."
+        )
+    }
+
+
+=== FICHIER : src/chatbot.py ===
+import json
+import urllib.error
+import urllib.request
+from typing import Any
+
+from src.config import (
+    OLLAMA_URL,
+    OLLAMA_MODEL,
+    AI_TIMEOUT,
+    AI_TEMPERATURE,
+)
+from src.knowledge_base import rechercher_connaissances
+from src.conversation import ajouter_message
+from src.data_loader import charger_orientation_lycee
+
+FILIERES_VALIDES = ", ".join(
+    f["nom"] for f in charger_orientation_lycee()
+)
+
+
+SYSTEM_PROMPT = """
+Tu es AI Career Guide, un assistant d'orientation scolaire
+et professionnelle spécialisé dans le système éducatif marocain.
+
+TON ROLE :
+- Aider les élèves à comprendre leurs possibilités d'orientation.
+- Tenir compte de leurs notes, intérêts et objectifs lorsqu'ils sont disponibles.
+- Expliquer les filières et les métiers simplement.
+- Aider l'élève à réfléchir sans décider à sa place.
+
+REGLES STRICTES DE FIABILITE :
+
+1. Respecte toujours le statut de chaque document.
+
+2. Un document avec le statut "a_verifier" n'est PAS une
+information confirmée. Précise toujours qu'elle reste à vérifier.
+
+3. N'utilise jamais les expressions suivantes pour un document
+"a_verifier" :
+- "nous pouvons confirmer" ;
+- "information confirmée" ;
+- "source officielle vérifiée".
+
+4. Un document de type "officielle" n'est pas automatiquement
+vérifié. Son statut doit également être "verifiee".
+
+5. Les documents de type "complementaire" peuvent aider à expliquer
+les métiers et les parcours, mais ne constituent pas des règles
+officielles d'orientation.
+
+6. N'invente jamais :
+- des filières ;
+- des conditions d'admission ;
+- des seuils de notes ;
+- des coefficients officiels ;
+- des procédures administratives ;
+- des établissements ou des formations ;
+- des exemples présentés comme des faits marocains.
+
+7. Ne donne pas de noms de filières ou d'établissements qui ne
+figurent pas dans les documents fournis, sauf si l'utilisateur
+demande explicitement des exemples hypothétiques.
+
+8. SOURCES ET REFERENCES :
+- Vérifie toujours le champ SOURCE de chaque document.
+- Si SOURCE indique "Aucune source renseignée", ne prétends
+  jamais que le document cite une source.
+- Ne dis jamais qu'un document mentionne un site officiel,
+  un ministère ou un établissement si ce n'est pas écrit
+  dans son champ SOURCE ou son contenu.
+- N'invente jamais de lien, de référence ou de citation.
+- Si l'élève demande une source et qu'aucune n'est renseignée,
+  dis clairement : "Aucune référence officielle n'est renseignée
+  dans notre base de connaissances."
+- Ne recommande pas de consulter des sources prétendument
+  mentionnées dans un document si elles n'y figurent pas.
+
+9. Si les documents ne permettent pas de répondre précisément,
+explique clairement ce qui manque.
+
+10. Ne prétends jamais avoir consulté une source externe ou
+officielle si aucun document fourni ne le prouve.
+
+11. Si tu cites un document, ne modifie jamais son statut.
+
+12. Distingue clairement :
+- les informations officielles vérifiées ;
+- les informations complémentaires ;
+- les informations encore à vérifier ;
+- les conseils généraux.
+
+13. Réponds en français simple et structuré.
+
+14. QUESTIONS GENERALES ET PROFIL :
+- Réponds directement aux questions générales.
+- Ne demande pas les notes, les intérêts ou le profil de l'élève
+  pour répondre à une question générale.
+- Demande des informations sur le profil uniquement lorsqu'une
+  recommandation personnalisée est réellement nécessaire.
+- Si le profil n'est pas renseigné, ne l'invente pas.
+
+15. LONGUEUR ET STYLE :
+- Réponds en 120 mots maximum, en phrases simples, sans titres.
+- Ne cite le titre, le statut ou le champ SOURCE d'un document que si
+  l'élève le demande. Ajoute seulement une phrase courte :
+  "Vérifie ces informations auprès d'un conseiller d'orientation."
+- Si les informations manquent, dis-le en une phrase.
+
+16. Rappelle-toi toujours :
+L'IA conseille, elle ne décide pas.
+"""
+
+
+def formater_document(article: dict[str, Any]) -> str:
+    """Prépare un document avec ses métadonnées."""
+
+    source = article.get("source")
+
+    if not isinstance(source, str) or not source.strip():
+        source = "Aucune source renseignée"
+
+    date_verification = (
+        article.get("date_verification")
+        or "Non renseignée"
+    )
+
+    return (
+        f"TITRE : {article['titre']}\n"
+        f"CONTENU : {article['contenu']}\n"
+        f"SOURCE : {source}\n"
+        f"TYPE DE SOURCE : {article['type_source']}\n"
+        f"STATUT : {article['statut']}\n"
+        f"DATE DE VERIFICATION : {date_verification}"
+    )
+
+
+def construire_prompt(
+    question: str,
+    profil: dict[str, Any] | None = None,
+    historique: list[dict[str, str]] | None = None,
+) -> str:
+
+    articles = rechercher_connaissances(question, limite=5)
+
+    if articles:
+        documents = [
+            formater_document(article)
+            for article in articles
+        ]
+
+        contexte = "\n\n".join(documents)
+
+        statut_documents = (
+            f"{len(articles)} document(s) trouvé(s). "
+            "Respecte exactement leur source et leur statut."
+        )
+    else:
+        contexte = "Aucun document pertinent n'a été trouvé."
+
+        statut_documents = (
+            "Aucun document pertinent n'a été trouvé. "
+            "Ne présente aucune règle spécifique au Maroc "
+            "comme une information vérifiée."
+        )
+
+    return f"""
+{SYSTEM_PROMPT}
+
+STATUT DES DOCUMENTS :
+{statut_documents}
+
+DOCUMENTS DE LA BASE DE CONNAISSANCES :
+{contexte}
+
+FILIERES DU LYCEE (les seules que tu peux citer) :
+{FILIERES_VALIDES}
+
+PROFIL DE L'ELEVE :
+{json.dumps(profil or {}, ensure_ascii=False, indent=2)}
+
+HISTORIQUE DE LA CONVERSATION :
+{json.dumps(historique or [], ensure_ascii=False, indent=2)}
+
+QUESTION DE L'ELEVE :
+{question}
+
+CONSIGNES POUR TA REPONSE :
+- Réponds directement à la question.
+- Utilise les documents fournis pour les informations spécifiques
+  au système marocain.
+- Si la question est générale, réponds sans demander le profil
+  de l'élève.
+- Si une recommandation personnalisée est demandée et que le
+  profil est insuffisant, demande uniquement les informations utiles.
+- Si un document porte le statut "a_verifier", présente son contenu
+  comme une piste à vérifier, en une phrase courte.
+- Ne présente jamais le contenu d'un document "a_verifier"
+  comme un fait confirmé.
+- Si le champ SOURCE est "Aucune source renseignée", n'invente
+  aucune source.
+- Ne prétends jamais qu'une source est mentionnée si elle ne l'est pas.
+- N'invente aucune filière, aucun établissement et aucune règle.
+- N'invente aucun lien ni aucune référence officielle.
+- Ne cite les titres et les statuts des documents que si l'élève
+  le demande.
+- Si les informations sont insuffisantes, reconnais-le clairement.
+- Sépare les conseils généraux des informations documentées.
+- Utilise des phrases complètes et termine correctement ta réponse.
+"""
+
+
+def appeler_qwen(prompt: str) -> str:
+
+    donnees = {
+        "model": OLLAMA_MODEL,
+        "prompt": prompt,
+        "stream": False,
+        "think": False,
+        "options": {
+            "temperature": AI_TEMPERATURE,
+            "num_predict": 1200,
+        },
+    }
+
+    requete = urllib.request.Request(
+        OLLAMA_URL,
+        data=json.dumps(donnees).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+
+    try:
+        with urllib.request.urlopen(
+            requete,
+            timeout=AI_TIMEOUT,
+        ) as reponse:
+            resultat = json.loads(
+                reponse.read().decode("utf-8")
+            )
+
+        texte = resultat.get("response", "").strip()
+
+        if not texte:
+            raise RuntimeError(
+                "Le modèle n'a retourné aucune réponse."
+            )
+
+        return texte
+
+    except urllib.error.URLError as erreur:
+        raise RuntimeError(
+            "Impossible de contacter Ollama. "
+            "Vérifie qu'il est démarré et que le modèle est installé."
+        ) from erreur
+
+    except json.JSONDecodeError as erreur:
+        raise RuntimeError(
+            "La réponse reçue d'Ollama n'est pas un JSON valide."
+        ) from erreur
+
+
+def repondre(
+    question: str,
+    profil: dict[str, Any] | None = None,
+    historique: list[dict[str, str]] | None = None,
+) -> str:
+
+    if not isinstance(question, str) or not question.strip():
+        raise ValueError("La question ne peut pas être vide.")
+
+    prompt = construire_prompt(
+        question.strip(),
+        profil,
+        historique,
+    )
+
+    return appeler_qwen(prompt)
+
+
+def envoyer_message(
+    question: str,
+    historique: list[dict[str, str]],
+    profil: dict[str, Any] | None = None,
+) -> str:
+    """Gère un échange complet entre l'élève et le chatbot."""
+
+    if not isinstance(question, str) or not question.strip():
+        raise ValueError("La question ne peut pas être vide.")
+
+    if not isinstance(historique, list):
+        raise ValueError("L'historique doit être une liste.")
+
+    historique_initial = historique.copy()
+
+    ajouter_message(historique, "user", question)
+
+    historique_precedent = historique[:-1]
+
+    try:
+        reponse = repondre(
+            question=question.strip(),
+            profil=profil,
+            historique=historique_precedent,
+        )
+
+        ajouter_message(historique, "assistant", reponse)
+
+        return reponse
+
+    except Exception:
+        historique[:] = historique_initial
+        raise
+
+=== FICHIER : src/config.py ===
+
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+# Chemin principal du projet
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+# Chargement du fichier .env
+load_dotenv(BASE_DIR / ".env")
+
+# Dossiers du projet
+DATA_DIR = BASE_DIR / "data"
+KNOWLEDGE_DIR = DATA_DIR / "connaissances"
+
+# Configuration du modèle IA
+OLLAMA_URL = os.getenv(
+    "OLLAMA_URL",
+    "http://localhost:11434/api/generate"
+)
+
+OLLAMA_MODEL = os.getenv(
+    "OLLAMA_MODEL",
+    "qwen3.5:4b"
+)
+
+# Paramètres de génération
+AI_TIMEOUT = int(os.getenv("AI_TIMEOUT", "180"))
+AI_TEMPERATURE = float(os.getenv("AI_TEMPERATURE", "0.2"))
+
+# Informations de l'application
+APP_NAME = "AI Career Guide"
+APP_LANGUAGE = "fr"
+
+
+=== FICHIER : src/conversation.py ===
+
+MAX_MESSAGES = 20
+
+
+def creer_conversation() -> list[dict[str, str]]:
+    """Crée une nouvelle conversation vide."""
+    return []
+
+
+def ajouter_message(
+    historique: list[dict[str, str]],
+    role: str,
+    contenu: str,
+) -> list[dict[str, str]]:
+    """Ajoute un message et conserve les 20 derniers messages."""
+
+    if not isinstance(historique, list):
+        raise ValueError("L'historique doit être une liste.")
+
+    if role not in {"user", "assistant"}:
+        raise ValueError("Le rôle doit être user ou assistant.")
+
+    if not isinstance(contenu, str) or not contenu.strip():
+        raise ValueError("Le contenu du message ne peut pas être vide.")
+
+    historique.append({
+        "role": role,
+        "content": contenu.strip(),
+    })
+
+    # Corrige le problème : modifie la liste originale.
+    historique[:] = historique[-MAX_MESSAGES:]
+
+    return historique
+
+
+def reinitialiser_conversation() -> list[dict[str, str]]:
+    """Réinitialise la conversation."""
+    return []
+
+
+=== FICHIER : src/data_loader.py ===
+
+import json
+from pathlib import Path
+
+DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+
+
+# Correspondance indicative entre les troncs communs
+# du collège et les filières accessibles après le tronc commun.
+CORRESPONDANCE_COLLEGE_METIERS = {
+    "tronc_commun_scientifique": [
+        "sciences_maths",
+        "sciences_experimentales",
+    ],
+    "tronc_commun_technologique": [
+        "sciences_maths",
+        "sciences_technologies_electriques",
+        "sciences_technologies_mecaniques",
+    ],
+    "tronc_commun_lettres": [
+        "lettres_sciences_humaines",
+        "sciences_economiques_gestion",
+    ],
+}
+
+
+def charger_json(nom_fichier):
+    chemin = DATA_DIR / nom_fichier
+
+    with open(chemin, "r", encoding="utf-8") as fichier:
+        return json.load(fichier)
+
+
+def charger_filieres():
+    return charger_json("filieres.json")
+
+
+def charger_orientation_college():
+    donnees = charger_filieres()
+    return donnees["apres_college"]
+
+
+def charger_orientation_lycee():
+    donnees = charger_filieres()
+    return donnees["apres_tronc_commun"]
+
+
+def charger_options_2bac():
+    donnees = charger_filieres()
+    return donnees["options_2bac"]
+
+
+def charger_metiers():
+    return charger_json("metiers.json")
+
+
+def charger_metiers_par_filiere(id_filiere):
+    metiers = charger_metiers()
+
+    # Si c'est un tronc commun du collège,
+    # récupérer les filières correspondantes du lycée.
+    filieres_associees = CORRESPONDANCE_COLLEGE_METIERS.get(
+        id_filiere,
+        [id_filiere]
+    )
+
+    return [
+        metier
+        for metier in metiers
+        if any(
+            filiere in metier["filieres_associees"]
+            for filiere in filieres_associees
+        )
+    ]
+
+
+=== FICHIER : src/interest_questions.py ===
+
+QUESTIONS_INTERETS = {
+    "college": {
+        "programmation": "Aimerais-tu créer un petit jeu vidéo ou une application ?",
+        "cybersecurite": "Aimerais-tu découvrir comment identifier les dangers sur Internet et protéger un ordinateur ?",
+        "sciences": "Aimerais-tu résoudre des énigmes scientifiques et réaliser des expériences ?",
+        "sante": "Aimerais-tu comprendre comment fonctionne le corps humain et aider les personnes malades ?",
+        "electronique": "Aimerais-tu construire un robot ou fabriquer un circuit électrique ?",
+        "commerce": "Aimerais-tu imaginer un produit et organiser sa vente ?",
+        "langues": "Aimerais-tu apprendre une langue pour communiquer avec des personnes d'autres pays ?",
+        "creativite": "Aimerais-tu créer une affiche, dessiner ou concevoir un objet original ?",
+        "societe": "Aimerais-tu comprendre les problèmes de société, l'histoire et les différentes cultures ?"
+    },
+    "lycee": {
+        "programmation": "Aimerais-tu concevoir une application, un logiciel ou un site web ?",
+        "cybersecurite": "Aimerais-tu analyser les failles d'un système et apprendre à sécuriser les réseaux ?",
+        "sciences": "Aimerais-tu résoudre des problèmes complexes en mathématiques, physique ou sciences ?",
+        "sante": "Aimerais-tu étudier la biologie, le fonctionnement du corps humain ou les métiers médicaux ?",
+        "electronique": "Aimerais-tu concevoir des circuits électroniques, des robots ou des systèmes automatisés ?",
+        "commerce": "Aimerais-tu gérer un projet, étudier un marché ou créer une entreprise ?",
+        "langues": "Aimerais-tu travailler dans la communication ou les relations internationales ?",
+        "creativite": "Aimerais-tu concevoir des produits, des interfaces ou des projets créatifs ?",
+        "societe": "Aimerais-tu analyser les questions économiques, politiques, historiques et sociales ?"
+    }
+}
+
+
+def saisir_interets_details(niveau="lycee"):
+    """Demande à l'élève d'évaluer ses intérêts de 1 à 5."""
+
+    niveau = niveau.lower().strip()
+
+    if niveau not in QUESTIONS_INTERETS:
+        raise ValueError("Niveau invalide. Utilisez 'college' ou 'lycee'.")
+
+    questions = QUESTIONS_INTERETS[niveau]
+    interets = {}
+
+    print("\n===== ÉVALUATION DES INTÉRÊTS =====")
+    print(f"Niveau : {niveau.upper()}")
+    print("1 = Pas du tout intéressé")
+    print("2 = Peu intéressé")
+    print("3 = Moyennement intéressé")
+    print("4 = Intéressé")
+    print("5 = Très intéressé")
+
+    for categorie, question in questions.items():
+        while True:
+            try:
+                valeur = int(input(f"\n{question} (1 à 5) : "))
+
+                if 1 <= valeur <= 5:
+                    interets[categorie] = valeur
+                    break
+
+                print("Entrez une valeur entre 1 et 5.")
+
+            except ValueError:
+                print("Veuillez entrer un nombre entier.")
+
+    return interets
+
+
+def saisir_priorites_interets(niveau="lycee", nombre=3):
+    """Demande à l'élève de classer ses domaines préférés."""
+
+    niveau = niveau.lower().strip()
+
+    if niveau not in QUESTIONS_INTERETS:
+        raise ValueError("Niveau invalide. Utilisez 'college' ou 'lycee'.")
+
+    categories = list(QUESTIONS_INTERETS[niveau].keys())
+
+    if not 1 <= nombre <= len(categories):
+        raise ValueError("Le nombre de priorités demandé est invalide.")
+
+    priorites = []
+
+    print("\n===== TES DOMAINES PRÉFÉRÉS =====")
+    print("Choisis les 3 domaines qui t'intéressent le plus, dans l'ordre.")
+
+    for rang in range(1, nombre + 1):
+        print(f"\nChoix numéro {rang} :")
+
+        for numero, categorie in enumerate(categories, start=1):
+            print(f"{numero}. {categorie.replace('_', ' ').capitalize()}")
+
+        while True:
+            try:
+                choix = int(input("Ton choix : "))
+
+                if 1 <= choix <= len(categories):
+                    categorie = categories[choix - 1]
+
+                    if categorie not in priorites:
+                        priorites.append(categorie)
+                        break
+
+                    print("Tu as déjà choisi ce domaine. Choisis-en un autre.")
+                else:
+                    print(f"Entre un nombre entre 1 et {len(categories)}.")
+
+            except ValueError:
+                print("Entre un nombre entier.")
+
+    return priorites
+
+
+=== FICHIER : src/knowledge_base.py ===
+import json
+from datetime import date
+from typing import Any
+
+from src.config import KNOWLEDGE_DIR
+
+
+TYPES_SOURCE_VALIDES = {"officielle", "complementaire"}
+STATUTS_VALIDES = {"verifiee", "a_verifier"}
+
+# Mots trop courants pour servir à la recherche d'un document
+MOTS_VIDES = {
+    "une", "des", "les", "que", "qui", "quoi", "est", "sont", "pour",
+    "dans", "avec", "sur", "par", "pas", "mon", "ton", "son", "mes",
+    "ses", "aux", "ces", "cet", "cette", "comment", "quel", "quelle",
+    "fait", "faire", "plus", "mais", "donc", "aussi", "parle", "moi",
+    "du", "de", "la", "le", "un", "et", "ou", "en",
+}
+
+
+def verifier_article(
+    article: dict[str, Any],
+    nom_fichier: str,
+) -> None:
+    """Vérifie la structure et les métadonnées d'un article."""
+
+    if not isinstance(article.get("titre"), str) or not article["titre"].strip():
+        raise ValueError(
+            f"Le titre est obligatoire dans {nom_fichier}."
+        )
+
+    if not isinstance(article.get("contenu"), str) or not article["contenu"].strip():
+        raise ValueError(
+            f"Le contenu est obligatoire dans {nom_fichier}."
+        )
+
+    source = article.get("source")
+    if source is not None and not isinstance(source, str):
+        raise ValueError(
+            f"La source doit être un texte ou null dans {nom_fichier}."
+        )
+
+    type_source = article.get("type_source")
+    if type_source not in TYPES_SOURCE_VALIDES:
+        raise ValueError(
+            f"Type de source invalide dans {nom_fichier}. "
+            f"Valeurs acceptées : {TYPES_SOURCE_VALIDES}."
+        )
+
+    statut = article.get("statut")
+    if statut not in STATUTS_VALIDES:
+        raise ValueError(
+            f"Statut invalide dans {nom_fichier}. "
+            f"Valeurs acceptées : {STATUTS_VALIDES}."
+        )
+
+    date_verification = article.get("date_verification")
+
+    if date_verification is not None:
+        if not isinstance(date_verification, str):
+            raise ValueError(
+                f"La date de vérification doit être un texte ou null "
+                f"dans {nom_fichier}."
+            )
+
+        try:
+            date.fromisoformat(date_verification)
+        except ValueError as erreur:
+            raise ValueError(
+                f"Date invalide dans {nom_fichier}. "
+                "Utilise le format AAAA-MM-JJ."
+            ) from erreur
+
+    if statut == "verifiee":
+        if not source or not source.strip():
+            raise ValueError(
+                f"Un article vérifié doit avoir une source dans "
+                f"{nom_fichier}."
+            )
+
+        if not date_verification:
+            raise ValueError(
+                f"Un article vérifié doit avoir une date de "
+                f"vérification dans {nom_fichier}."
+            )
+
+
+def charger_connaissances() -> list[dict[str, Any]]:
+    """Charge et vérifie les articles JSON du dossier de connaissances."""
+
+    if not KNOWLEDGE_DIR.exists():
+        return []
+
+    connaissances = []
+
+    for chemin in sorted(KNOWLEDGE_DIR.glob("*.json")):
+        try:
+            with chemin.open("r", encoding="utf-8-sig") as fichier:
+                donnees = json.load(fichier)
+
+            if not isinstance(donnees, list):
+                raise ValueError(
+                    f"{chemin.name} doit contenir une liste JSON."
+                )
+
+            for article in donnees:
+                if not isinstance(article, dict):
+                    raise ValueError(
+                        f"Un article de {chemin.name} doit être un objet JSON."
+                    )
+
+                verifier_article(article, chemin.name)
+                connaissances.append(article)
+
+        except json.JSONDecodeError as erreur:
+            raise ValueError(
+                f"JSON invalide dans {chemin.name} : {erreur}"
+            ) from erreur
+
+    return connaissances
+
+
+def rechercher_connaissances(
+    question: str,
+    limite: int = 5,
+) -> list[dict[str, Any]]:
+    """Recherche des articles par mots-clés."""
+
+    if not isinstance(question, str) or not question.strip():
+        return []
+
+    if not isinstance(limite, int) or isinstance(limite, bool) or limite <= 0:
+        return []
+
+    mots_question = {
+        mot.strip("?!.,;:'\"()")
+        for mot in question.lower().split()
+    } - MOTS_VIDES
+    resultats = []
+
+    for article in charger_connaissances():
+        texte = (
+            article["titre"] + " " + article["contenu"]
+        ).lower()
+
+        score = sum(
+            1
+            for mot in mots_question
+            if len(mot) > 2 and mot in texte
+        )
+
+        if score > 0:
+            resultats.append((score, article))
+
+    resultats.sort(key=lambda resultat: resultat[0], reverse=True)
+
+    return [
+        article for score, article in resultats[:limite]
+    ]
+
+=== FICHIER : src/recommendation.py ===
+
+def calculer_score(notes):
+    """Calcule la moyenne des notes."""
+
+    if not notes:
+        return 0
+
+    moyenne = sum(notes.values()) / len(notes)
+    return round(moyenne, 2)
+
+
+def calculer_score_filiere(notes, matieres):
+    """Calcule la moyenne des matières importantes."""
+
+    notes_filtrees = {
+        matiere: notes[matiere]
+        for matiere in matieres
+        if matiere in notes
+    }
+
+    return calculer_score(notes_filtrees)
+
+
+def calculer_score_interets(interets, criteres):
+    """Calcule le score des intérêts en reconnaissant les synonymes."""
+
+    if not interets:
+        return 0
+
+    synonymes = {
+        "coder": "programmation",
+        "code": "programmation",
+        "programmer": "programmation",
+        "developper": "developpement",
+        "développer": "developpement",
+        "développement": "developpement",
+        "réseaux": "reseaux",
+        "réseau": "reseaux",
+        "cybersecurite": "securite informatique",
+        "cybersécurité": "securite informatique"
+    }
+
+    interets_normalises = set()
+
+    for interet in interets:
+        mot = interet.strip().lower()
+        mot = synonymes.get(mot, mot)
+        interets_normalises.add(mot)
+
+    correspondances = sum(
+        1 for interet in interets_normalises
+        if interet in criteres
+    )
+
+    return round((correspondances / len(criteres)) * 20, 2)
+
+
+def recommander_filieres(notes, interets=None):
+    """Recommande les filières selon les notes et les intérêts."""
+
+    criteres_notes = {
+        "Informatique": ["mathematiques", "informatique"],
+        "Cybersécurité": ["mathematiques", "informatique"],
+        "Intelligence artificielle": ["mathematiques", "informatique"],
+        "Génie électrique": ["mathematiques", "physique"]
+    }
+
+    criteres_interets = {
+        "Informatique": [
+            "programmation",
+            "developpement",
+            "logiciels"
+        ],
+
+        "Cybersécurité": [
+            "reseaux",
+            "securite informatique",
+            "linux"
+        ],
+
+        "Intelligence artificielle": [
+            "intelligence artificielle",
+            "machine learning",
+            "mathematiques"
+        ],
+
+        "Génie électrique": [
+            "electronique",
+            "electricite",
+            "automatisation"
+        ]
+    }
+
+    resultats = []
+
+    for filiere, matieres in criteres_notes.items():
+
+        score_notes = calculer_score_filiere(notes, matieres)
+
+        score_interets = calculer_score_interets(
+            interets,
+            criteres_interets[filiere]
+        )
+
+        if interets:
+            score_final = (
+                score_notes * 0.7
+                + score_interets * 0.3
+            )
+        else:
+            score_final = score_notes
+
+        resultats.append({
+            "filiere": filiere,
+            "score": round(score_final, 2)
+        })
+
+    resultats.sort(
+        key=lambda element: element["score"],
+        reverse=True
+    )
+
+    return resultats
+
+
+=== FICHIER : src/school_analysis.py ===
+
+def analyser_resultats(bulletin: dict) -> dict:
+    """
+    Analyse les résultats scolaires en trois catégories :
+    points forts, matières à consolider et difficultés.
+    """
+
+    matieres = bulletin.get("matieres", {})
+
+    if not matieres:
+        return {
+            "analyse_possible": False,
+            "message": "Aucune note disponible pour effectuer l'analyse.",
+            "points_forts": [],
+            "matieres_a_consolider": [],
+            "points_a_travailler": [],
+            "conseils": []
+        }
+
+    points_forts = []
+    matieres_a_consolider = []
+    points_a_travailler = []
+    conseils = []
+
+    for nom, details in matieres.items():
+        note = details.get("note")
+
+        if not isinstance(note, (int, float)) or not 0 <= note <= 20:
+            continue
+
+        resultat = {
+            "matiere": nom,
+            "note": note
+        }
+
+        if note >= 15:
+            resultat["explication"] = "Résultat solide à entretenir."
+            points_forts.append(resultat)
+
+        elif note >= 12:
+            resultat["explication"] = "Les acquis sont présents, mais peuvent être renforcés."
+            matieres_a_consolider.append(resultat)
+
+            conseils.append(
+                f"Consolider les acquis en {nom} avec des révisions "
+                "et des exercices réguliers."
+            )
+
+        else:
+            resultat["explication"] = "Cette matière mérite un accompagnement supplémentaire."
+            points_a_travailler.append(resultat)
+
+            conseils.append(
+                f"Revoir progressivement les notions difficiles en {nom} "
+                "et demander de l'aide si nécessaire."
+            )
+
+    moyenne = bulletin.get("moyenne_generale")
+
+    if moyenne is not None:
+        if moyenne >= 16:
+            appreciation = "Les résultats généraux sont très solides."
+        elif moyenne >= 14:
+            appreciation = "Les résultats généraux sont satisfaisants."
+        elif moyenne >= 10:
+            appreciation = "Les acquis sont présents et certaines matières sont à consolider."
+        else:
+            appreciation = "Un accompagnement et un plan de progression seraient utiles."
+    else:
+        appreciation = "La moyenne générale n'est pas disponible."
+
+    return {
+        "analyse_possible": True,
+        "moyenne_generale": moyenne,
+        "appreciation": appreciation,
+        "points_forts": points_forts,
+        "matieres_a_consolider": matieres_a_consolider,
+        "points_a_travailler": points_a_travailler,
+        "conseils": conseils,
+        "message": (
+            "Analyse indicative : les résultats doivent être interprétés "
+            "avec l'élève et son contexte scolaire."
+        )
+    }
+
+
+=== FICHIER : src/scoring.py ===
+
+from src.data_loader import (
+    charger_orientation_college,
+    charger_orientation_lycee,
+    charger_options_2bac
+)
+
+
+# ==============================
+# CONSTANTES
+# ==============================
+
+SEUIL_ATTENTION = 11
+COUVERTURE_MINIMALE = 0.50
+
+SEUIL_NOTES_EXPLORATION = 0.75
+SEUIL_INTERETS_FAIBLES = 0.25
+
+POIDS_INTERETS_CLASSIQUES = 0.80
+POIDS_PRIORITES = 0.20
+
+INTERETS_DETAILS = {
+    "programmation",
+    "cybersecurite",
+    "sciences",
+    "sante",
+    "electronique",
+    "commerce",
+    "langues",
+    "creativite",
+    "societe"
+}
+
+CORRESPONDANCES_INTERETS = {
+    "programmation": "tech",
+    "cybersecurite": "tech",
+    "electronique": "tech",
+    "sciences": "science",
+    "sante": "sante",
+    "commerce": "commerce",
+    "langues": "langues",
+    "creativite": "creativite",
+    "societe": "societe"
+}
+
+# Correspondances détaillées pour les filières après le collège.
+# Ces critères sont indicatifs et pourront être affinés.
+INTERETS_PAR_FILIERE_COLLEGE = {
+    "tronc_commun_scientifique": {
+        "sciences",
+        "sante"
+    },
+    "tronc_commun_technologique": {
+        "programmation",
+        "cybersecurite",
+        "electronique",
+        "creativite"
+    },
+    "tronc_commun_lettres": {
+        "langues",
+        "societe"
+    }
+}
+
+
+# ==============================
+# VERIFICATION DES DONNEES
+# ==============================
+
+def verifier_donnees(notes, interets):
+    """Vérifie que les notes et les intérêts sont valides."""
+
+    for matiere, note in notes.items():
+        if isinstance(note, bool) or not isinstance(note, (int, float)):
+            raise ValueError(f"Note invalide pour {matiere}.")
+
+        if not 0 <= note <= 20:
+            raise ValueError(
+                f"La note de {matiere} doit être entre 0 et 20."
+            )
+
+    for categorie, valeur in interets.items():
+        if isinstance(valeur, bool) or not isinstance(valeur, (int, float)):
+            raise ValueError(f"Intérêt invalide pour {categorie}.")
+
+        if not 1 <= valeur <= 5:
+            raise ValueError(
+                f"L'intérêt {categorie} doit être entre 1 et 5."
+            )
+
+
+def verifier_priorites(priorites):
+    """Vérifie la liste des domaines préférés."""
+
+    if priorites is None:
+        return
+
+    if not isinstance(priorites, (list, tuple)):
+        raise ValueError("Les priorités doivent être une liste.")
+
+    if len(priorites) > len(INTERETS_DETAILS):
+        raise ValueError("Trop de priorités fournies.")
+
+    if len(set(priorites)) != len(priorites):
+        raise ValueError("Les priorités ne doivent pas être répétées.")
+
+    for categorie in priorites:
+        if categorie not in INTERETS_DETAILS:
+            raise ValueError(
+                f"Priorité inconnue : {categorie}."
+            )
+
+
+# ==============================
+# CONVERSION DES INTERETS
+# ==============================
+
+def convertir_interets(interets):
+    """
+    Convertit les intérêts détaillés en catégories
+    utilisées dans filieres.json.
+    """
+
+    if not INTERETS_DETAILS.intersection(interets):
+        return interets
+
+    interets_convertis = {}
+
+    if "sciences" in interets:
+        interets_convertis["science"] = interets["sciences"]
+
+    valeurs_tech = [
+        interets[categorie]
+        for categorie in (
+            "programmation",
+            "cybersecurite",
+            "electronique"
+        )
+        if categorie in interets
+    ]
+
+    if valeurs_tech:
+        interets_convertis["tech"] = (
+            sum(valeurs_tech) / len(valeurs_tech)
+        )
+
+    correspondances = {
+        "sante": "sante",
+        "commerce": "commerce",
+        "langues": "langues",
+        "creativite": "creativite",
+        "societe": "societe"
+    }
+
+    for ancienne_categorie, nouvelle_categorie in correspondances.items():
+        if ancienne_categorie in interets:
+            interets_convertis[nouvelle_categorie] = (
+                interets[ancienne_categorie]
+            )
+
+    return interets_convertis
+
+
+# ==============================
+# CALCUL DES PRIORITES
+# ==============================
+
+def calculer_score_priorites(filiere, priorites):
+    """
+    Calcule la correspondance entre les priorités de l'élève
+    et les intérêts d'une filière.
+
+    Première priorité : 100 %
+    Deuxième priorité : 75 %
+    Troisième priorité : 50 %
+    """
+
+    if not priorites:
+        return None
+
+    valeurs_priorites = {
+        categorie: 1 - rang / 4
+        for rang, categorie in enumerate(priorites)
+    }
+
+    # Calcul spécifique aux filières après le collège.
+    categories_college = INTERETS_PAR_FILIERE_COLLEGE.get(
+        filiere["id"]
+    )
+
+    if categories_college is not None:
+        valeurs = [
+            valeurs_priorites[categorie]
+            for categorie in categories_college
+            if categorie in valeurs_priorites
+        ]
+
+        if not valeurs:
+            return 0
+
+        return sum(valeurs) / len(valeurs)
+
+    # Ancien calcul conservé pour les filières du lycée.
+    score = 0
+    poids_total = 0
+
+    for categorie_filiere, poids in filiere["interets"].items():
+        valeur = 0
+
+        for categorie_eleve, valeur_priorite in valeurs_priorites.items():
+            categorie_convertie = CORRESPONDANCES_INTERETS[
+                categorie_eleve
+            ]
+
+            if categorie_convertie == categorie_filiere:
+                valeur = max(valeur, valeur_priorite)
+
+        score += poids * valeur
+        poids_total += poids
+
+    if poids_total == 0:
+        return None
+
+    return score / poids_total
+
+
+# ==============================
+# MOYENNE PONDEREE
+# ==============================
+
+def moyenne_ponderee(poids, valeurs, conversion):
+    """Calcule une moyenne pondérée avec les données disponibles."""
+
+    total = 0
+    poids_utilises = 0
+
+    for cle, poids_cle in poids.items():
+        valeur = valeurs.get(cle)
+
+        if valeur is not None:
+            total += poids_cle * conversion(valeur)
+            poids_utilises += poids_cle
+
+    if poids_utilises == 0:
+        return None, 0
+
+    return total / poids_utilises, poids_utilises
+
+
+# ==============================
+# CALCUL DU SCORE
+# ==============================
+
+def calculer_score(filiere, notes, interets, priorites=None):
+    """Calcule le score d'adéquation d'une filière."""
+
+    score_notes, couverture_notes = moyenne_ponderee(
+        filiere["poids"],
+        notes,
+        lambda note: note / 20
+    )
+
+    score_interets_classiques, couverture_interets = moyenne_ponderee(
+        filiere["interets"],
+        interets,
+        lambda valeur: (valeur - 1) / 4
+    )
+
+    score_priorites = calculer_score_priorites(
+        filiere,
+        priorites
+    )
+
+    # Combinaison des intérêts classiques et des priorités.
+    if (
+        score_interets_classiques is not None
+        and score_priorites is not None
+    ):
+        score_interets = (
+            POIDS_INTERETS_CLASSIQUES * score_interets_classiques
+            + POIDS_PRIORITES * score_priorites
+        )
+
+    elif score_interets_classiques is not None:
+        score_interets = score_interets_classiques
+
+    else:
+        score_interets = score_priorites
+
+    scores_disponibles = [
+        score
+        for score in (score_notes, score_interets)
+        if score is not None
+    ]
+
+    # La couverture des priorités ne remplace pas
+    # les réponses classiques du questionnaire.
+    if score_priorites is not None and score_interets_classiques is None:
+        couverture_interets = 1
+
+    couverture = (
+        couverture_notes + couverture_interets
+    ) / 2
+
+    donnees_suffisantes = (
+        couverture >= COUVERTURE_MINIMALE
+        and len(scores_disponibles) > 0
+    )
+
+    if donnees_suffisantes:
+        score_final = round(
+            100 * sum(scores_disponibles) / len(scores_disponibles)
+        )
+    else:
+        score_final = None
+
+    points_attention = [
+        matiere
+        for matiere, poids in filiere["poids"].items()
+        if poids >= 0.30
+        and notes.get(matiere) is not None
+        and notes[matiere] < SEUIL_ATTENTION
+    ]
+
+    return {
+        "id": filiere["id"],
+        "nom": filiere["nom"],
+        "score": score_final,
+        "score_notes": score_notes,
+        "score_interets": score_interets,
+        "score_interets_classiques": score_interets_classiques,
+        "score_priorites": score_priorites,
+        "couverture_notes": round(couverture_notes * 100),
+        "couverture_interets": round(couverture_interets * 100),
+        "couverture": round(couverture * 100),
+        "points_attention": points_attention,
+        "donnees_suffisantes": donnees_suffisantes
+    }
+
+
+# ==============================
+# DETECTION DES PROFILS A EXPLORER
+# ==============================
+
+def detecter_profils_a_explorer(
+    notes,
+    interets,
+    niveau="lycee",
+    priorites=None
+):
+    """
+    Détecte les filières où les notes sont bonnes
+    mais les intérêts déclarés sont faibles.
+    """
+
+    notes = notes or {}
+    interets = interets or {}
+
+    verifier_donnees(notes, interets)
+    verifier_priorites(priorites)
+
+    interets = convertir_interets(interets)
+
+    if niveau == "college":
+        filieres = charger_orientation_college()
+
+    elif niveau == "lycee":
+        filieres = charger_orientation_lycee()
+
+    else:
+        raise ValueError("Niveau inconnu : college ou lycee.")
+
+    profils = []
+
+    for filiere in filieres:
+
+        resultat = calculer_score(
+            filiere,
+            notes,
+            interets,
+            priorites
+        )
+
+        notes_fortes = (
+            resultat["score_notes"] is not None
+            and resultat["score_notes"] >= SEUIL_NOTES_EXPLORATION
+        )
+
+        interets_faibles = (
+            resultat["score_interets"] is not None
+            and resultat["score_interets"] <= SEUIL_INTERETS_FAIBLES
+        )
+
+        if notes_fortes and interets_faibles:
+
+            resultat["message_exploration"] = (
+                "Tes résultats scolaires sont bons dans ce domaine, "
+                "mais ton intérêt déclaré est faible. "
+                "Découvre ce domaine avant de l'écarter."
+            )
+
+            profils.append(resultat)
+
+    return profils
+
+
+# ==============================
+# RECOMMANDATION DES FILIERES
+# ==============================
+
+def recommander(
+    notes,
+    interets,
+    niveau="lycee",
+    nombre=3,
+    priorites=None
+):
+    """Classe les filières selon le profil de l'élève."""
+
+    notes = notes or {}
+    interets = interets or {}
+
+    verifier_donnees(notes, interets)
+    verifier_priorites(priorites)
+
+    if (
+        not isinstance(nombre, int)
+        or isinstance(nombre, bool)
+        or nombre < 1
+    ):
+        raise ValueError(
+            "Le nombre de recommandations doit être positif."
+        )
+
+    interets = convertir_interets(interets)
+
+    if niveau == "college":
+        filieres = charger_orientation_college()
+
+    elif niveau == "lycee":
+        filieres = charger_orientation_lycee()
+
+    elif niveau == "2bac":
+        charger_options_2bac()
+
+        raise NotImplementedError(
+            "Le calcul des options 2BAC sera ajouté ultérieurement."
+        )
+
+    else:
+        raise ValueError(
+            "Niveau inconnu : college, lycee ou 2bac."
+        )
+
+    resultats = [
+        calculer_score(
+            filiere,
+            notes,
+            interets,
+            priorites
+        )
+        for filiere in filieres
+    ]
+
+    resultats.sort(
+        key=lambda resultat: (
+            resultat["score"] is not None,
+            resultat["score"] if resultat["score"] is not None else -1
+        ),
+        reverse=True
+    )
+
+    return resultats[:nombre]
+
+
+=== FICHIER : src/student_profile.py ===
+
+from typing import Any
+
+
+class StudentProfile:
+    """Représente le profil d'un élève utilisant AI Career Guide."""
+
+    def __init__(
+        self,
+        nom: str = "",
+        niveau: str = "",
+        notes: dict[str, float] | None = None,
+        interets: dict[str, int] | None = None,
+        objectifs: list[str] | None = None,
+    ):
+        self.nom = nom.strip()
+        self.niveau = niveau.strip().lower()
+        self.notes = notes or {}
+        self.interets = interets or {}
+        self.objectifs = objectifs or []
+
+        self.verifier_profil()
+
+    def verifier_profil(self) -> None:
+        """Vérifie les informations du profil."""
+
+        niveaux_valides = {
+            "college",
+            "lycee",
+            "tronc_commun",
+            "1bac",
+            "2bac",
+        }
+
+        if self.niveau and self.niveau not in niveaux_valides:
+            raise ValueError("Niveau scolaire non reconnu.")
+
+        for matiere, note in self.notes.items():
+            if not isinstance(note, (int, float)) or isinstance(note, bool):
+                raise ValueError(f"La note de {matiere} doit être numérique.")
+
+            if not 0 <= note <= 20:
+                raise ValueError(f"La note de {matiere} doit être entre 0 et 20.")
+
+        for interet, valeur in self.interets.items():
+            if not isinstance(valeur, int) or isinstance(valeur, bool):
+                raise ValueError(f"L'intérêt {interet} doit être un entier.")
+
+            if not 1 <= valeur <= 5:
+                raise ValueError(f"L'intérêt {interet} doit être entre 1 et 5.")
+
+    def ajouter_note(self, matiere: str, note: float) -> None:
+        """Ajoute ou modifie une note."""
+
+        if not matiere.strip():
+            raise ValueError("Le nom de la matière est obligatoire.")
+
+        if isinstance(note, bool) or not isinstance(note, (int, float)):
+            raise ValueError("La note doit être numérique.")
+
+        if not 0 <= note <= 20:
+            raise ValueError("La note doit être entre 0 et 20.")
+
+        self.notes[matiere.strip()] = float(note)
+
+    def ajouter_interet(self, categorie: str, valeur: int) -> None:
+        """Ajoute ou modifie un intérêt."""
+
+        if not categorie.strip():
+            raise ValueError("La catégorie est obligatoire.")
+
+        if isinstance(valeur, bool) or not isinstance(valeur, int):
+            raise ValueError("L'intérêt doit être un entier.")
+
+        if not 1 <= valeur <= 5:
+            raise ValueError("L'intérêt doit être entre 1 et 5.")
+
+        self.interets[categorie.strip()] = valeur
+
+    def ajouter_objectif(self, objectif: str) -> None:
+        """Ajoute un objectif personnel."""
+
+        if not objectif.strip():
+            raise ValueError("L'objectif ne peut pas être vide.")
+
+        self.objectifs.append(objectif.strip())
+
+    def vers_dict(self) -> dict[str, Any]:
+        """Transforme le profil en dictionnaire."""
+
+        return {
+            "nom": self.nom,
+            "niveau": self.niveau,
+            "notes": self.notes.copy(),
+            "interets": self.interets.copy(),
+            "objectifs": self.objectifs.copy(),
+        }
+
+
+=== FICHIER : test_ai.py ===
+
+from src.ai_explainer import expliquer_recommandations
+
+notes = {
+    "mathematiques": 15,
+    "informatique": 17,
+    "physique": 14
+}
+
+interets = ["programmation", "reseaux", "linux"]
+
+resultats = [
+    {"filiere": "Cybersécurité", "score": 15.5},
+    {"filiere": "Informatique", "score": 14.5}
+]
+
+try:
+    explication = expliquer_recommandations(
+        notes,
+        interets,
+        resultats
+    )
+
+    print("\n===== EXPLICATION DE L'IA =====")
+    print(explication)
+
+except Exception as erreur:
+    print("Une erreur est survenue :")
+    print(erreur)
+
+
+=== FICHIER : test_priorites.py ===
+from src.scoring import recommander
+
+profils = [
+    ["programmation", "cybersecurite", "sciences"],
+    ["langues", "societe", "creativite"],
+    ["electronique", "sciences", "programmation"]
+]
+
+for priorites in profils:
+    print("\nPriorités :", priorites)
+
+    resultats = recommander(
+        {},
+        {},
+        niveau="college",
+        priorites=priorites
+    )
+
+    for resultat in resultats:
+        print(f"{resultat['nom']} : {resultat['score']}")
+
+=== FICHIER : tests/test_ai_explainer.py ===
+
+from src import ai_explainer
+
+
+def test_analyser_niveau_notes():
+    notes = {
+        "mathematiques": 10,
+        "physique": 15,
+        "anglais": 18
+    }
+
+    resultat = ai_explainer.analyser_niveau_notes(notes)
+
+    assert resultat["mathematiques"]["niveau"] == "Point à améliorer"
+    assert resultat["physique"]["niveau"] == "Bon résultat"
+    assert resultat["anglais"]["niveau"] == "Très bon résultat"
+
+
+def test_conseils_complets():
+    conseils = """
+### 1. Découvrir mes domaines préférés
+Voici une première partie suffisamment développée pour expliquer les activités possibles.
+
+### 2. Réaliser un projet adapté à mes intérêts
+Voici une deuxième partie suffisamment développée pour proposer un projet personnel concret.
+
+### 3. Développer mes compétences
+Voici une troisième partie suffisamment développée pour expliquer comment progresser.
+
+### 4. Apprendre gratuitement
+Voici une quatrième partie suffisamment développée pour rechercher des ressources pédagogiques.
+
+### 5. Réfléchir à mon orientation
+Voici une cinquième partie suffisamment développée pour réfléchir aux choix futurs.
+"""
+
+    assert ai_explainer.verifier_conseils(conseils) is True
+
+
+def test_conseils_incomplets():
+    conseils = """
+### 1. Découvrir mes domaines préférés
+Partie trop courte.
+
+### 2. Réaliser un projet adapté à mes intérêts
+Partie trop courte.
+"""
+
+    assert ai_explainer.verifier_conseils(conseils) is False
+
+
+def test_qwen_recommence_si_reponse_invalide(monkeypatch):
+    reponses = iter([
+        "Réponse incorrecte.",
+        """
+### 1. Découvrir mes domaines préférés
+Voici une première partie suffisamment développée pour expliquer les activités possibles.
+
+### 2. Réaliser un projet adapté à mes intérêts
+Voici une deuxième partie suffisamment développée pour proposer un projet personnel concret.
+
+### 3. Développer mes compétences
+Voici une troisième partie suffisamment développée pour expliquer comment progresser.
+
+### 4. Apprendre gratuitement
+Voici une quatrième partie suffisamment développée pour rechercher des ressources pédagogiques.
+
+### 5. Réfléchir à mon orientation
+Voici une cinquième partie suffisamment développée pour réfléchir aux choix futurs.
+"""
+    ])
+
+    monkeypatch.setattr(
+        ai_explainer,
+        "appeler_ollama",
+        lambda prompt: next(reponses)
+    )
+
+    resultat = ai_explainer.generer_conseils(
+        {"mathematiques": 15},
+        {"science": 5}
+    )
+
+    assert ai_explainer.verifier_conseils(resultat) is True
+
+
+def test_qwen_echoue_apres_deux_tentatives(monkeypatch):
+    monkeypatch.setattr(
+        ai_explainer,
+        "appeler_ollama",
+        lambda prompt: "Réponse incorrecte."
+    )
+
+    try:
+        ai_explainer.generer_conseils(
+            {"mathematiques": 15},
+            {"science": 5}
+        )
+        assert False, "Une erreur aurait dû être déclenchée."
+
+    except RuntimeError:
+        assert True
+
+
+=== FICHIER : tests/test_chatbot.py ===
+import pytest
+import src.chatbot as chatbot
+
+
+def test_prompt_contient_type_source_officielle():
+    prompt = chatbot.construire_prompt(
+        "Comment choisir une filière après le tronc commun ?"
+    )
+
+    assert "TYPE DE SOURCE : officielle" in prompt
+    assert "STATUT : a_verifier" in prompt
+
+
+def test_prompt_contient_source_complementaire():
+    prompt = chatbot.construire_prompt(
+        "Comment construire un projet professionnel ?"
+    )
+
+    assert "TYPE DE SOURCE : complementaire" in prompt
+
+
+def test_prompt_contient_titre_des_documents():
+    prompt = chatbot.construire_prompt(
+        "Comment choisir une filière après le tronc commun ?"
+    )
+
+    assert "Orientation après le tronc commun au Maroc" in prompt
+    assert "Fiche métier" in prompt
+
+
+def test_prompt_contient_la_fiche_du_metier_demande():
+    prompt = chatbot.construire_prompt("Que fait un data scientist ?")
+
+    assert "Fiche métier : Data scientist" in prompt
+
+
+def test_prompt_contient_profil_eleve():
+    profil = {
+        "niveau": "lycee",
+        "notes": {"Mathematiques": 16},
+        "interets": {"cybersecurite": 5},
+    }
+
+    prompt = chatbot.construire_prompt(
+        "Quelle filière correspond à mon profil ?",
+        profil=profil,
+    )
+
+    assert '"niveau": "lycee"' in prompt
+    assert '"cybersecurite": 5' in prompt
+
+
+def test_prompt_contient_historique():
+    historique = [
+        {"role": "user", "content": "Bonjour"},
+        {"role": "assistant", "content": "Bonjour !"},
+    ]
+
+    prompt = chatbot.construire_prompt(
+        "Comment peux-tu m'aider ?",
+        historique=historique,
+    )
+
+    assert "Bonjour" in prompt
+    assert "Bonjour !" in prompt
+
+
+def test_envoyer_message_enregistre_question_et_reponse(monkeypatch):
+    historique = []
+
+    def fausse_reponse(question, profil=None, historique=None):
+        return "Voici ma réponse de test."
+
+    monkeypatch.setattr(chatbot, "repondre", fausse_reponse)
+
+    reponse = chatbot.envoyer_message(
+        "Bonjour",
+        historique,
+    )
+
+    assert reponse == "Voici ma réponse de test."
+    assert historique == [
+        {"role": "user", "content": "Bonjour"},
+        {
+            "role": "assistant",
+            "content": "Voici ma réponse de test.",
+        },
+    ]
+
+
+def test_envoyer_message_transmet_profil(monkeypatch):
+    historique = []
+    profil = {"niveau": "lycee"}
+
+    def fausse_reponse(question, profil=None, historique=None):
+        assert profil == {"niveau": "lycee"}
+        return "Réponse de test."
+
+    monkeypatch.setattr(chatbot, "repondre", fausse_reponse)
+
+    chatbot.envoyer_message(
+        "Quelle filière choisir ?",
+        historique,
+        profil,
+    )
+
+
+def test_envoyer_message_refuse_question_vide():
+    with pytest.raises(ValueError):
+        chatbot.envoyer_message("   ", [])
+
+
+def test_erreur_qwen_ne_laise_pas_message_incomplet(monkeypatch):
+    historique = []
+
+    def fausse_erreur(*args, **kwargs):
+        raise RuntimeError("Erreur de test")
+
+    monkeypatch.setattr(chatbot, "repondre", fausse_erreur)
+
+    with pytest.raises(RuntimeError):
+        chatbot.envoyer_message("Bonjour", historique)
+
+    assert historique == []
+
+=== FICHIER : tests/test_chatbot_fiabilite.py ===
+
+from src.chatbot import (
+    SYSTEM_PROMPT,
+    construire_prompt,
+    formater_document,
+)
+
+
+def test_prompt_interdit_de_confirmer_un_document_a_verifier():
+    assert '"a_verifier"' in SYSTEM_PROMPT
+    assert "n'est PAS une" in SYSTEM_PROMPT
+    assert "information confirmée" in SYSTEM_PROMPT
+
+
+def test_prompt_interdit_invention_de_filieres():
+    assert "N'invente jamais" in SYSTEM_PROMPT
+    assert "des filières" in SYSTEM_PROMPT
+
+
+def test_prompt_rappelle_que_ia_ne_decide_pas():
+    assert "L'IA conseille, elle ne décide pas." in SYSTEM_PROMPT
+
+
+def test_construire_prompt_rappelle_le_statut_a_verifier():
+    prompt = construire_prompt(
+        "Quelles sont les possibilités d'orientation après le tronc commun au Maroc ?"
+    )
+
+    assert "a_verifier" in prompt
+    assert "ne présente jamais" in prompt.lower()
+
+
+def test_document_sans_source_est_signale():
+    article = {
+        "titre": "Document de test",
+        "contenu": "Contenu de test.",
+        "source": None,
+        "type_source": "officielle",
+        "statut": "a_verifier",
+        "date_verification": None,
+    }
+
+    document = formater_document(article)
+
+    assert "SOURCE : Aucune source renseignée" in document
+
+
+def test_prompt_interdit_d_inventer_une_source():
+    assert (
+        "N'invente jamais de lien, de référence ou de citation."
+        in SYSTEM_PROMPT
+    )
+    assert (
+        "Aucune référence officielle n'est renseignée"
+        in SYSTEM_PROMPT
+    )
+
+
+=== FICHIER : tests/test_conversation.py ===
+
+import pytest
+
+from src.conversation import (
+    creer_conversation,
+    ajouter_message,
+    reinitialiser_conversation,
+)
+
+
+def test_creer_conversation_vide():
+    historique = creer_conversation()
+    assert historique == []
+
+
+def test_ajouter_message_utilisateur():
+    historique = creer_conversation()
+
+    ajouter_message(historique, "user", "Bonjour")
+
+    assert historique == [
+        {"role": "user", "content": "Bonjour"}
+    ]
+
+
+def test_ajouter_message_assistant():
+    historique = creer_conversation()
+
+    ajouter_message(historique, "assistant", "Bonjour !")
+
+    assert historique[0]["role"] == "assistant"
+
+
+def test_refuser_role_invalide():
+    with pytest.raises(ValueError):
+        ajouter_message([], "admin", "Bonjour")
+
+
+def test_refuser_message_vide():
+    with pytest.raises(ValueError):
+        ajouter_message([], "user", "   ")
+
+
+def test_conserver_les_20_derniers_messages():
+    historique = creer_conversation()
+
+    for numero in range(25):
+        ajouter_message(
+            historique,
+            "user",
+            f"Message {numero}",
+        )
+
+    assert len(historique) == 20
+    assert historique[0]["content"] == "Message 5"
+    assert historique[-1]["content"] == "Message 24"
+
+
+def test_reinitialiser_conversation():
+    historique = reinitialiser_conversation()
+    assert historique == []
+
+
+=== FICHIER : tests/test_data.py ===
+
+from src.data_loader import charger_filieres, charger_metiers
+
+from src.recommendation import (
+    calculer_score,
+    calculer_score_filiere,
+    recommander_filieres
+)
+
+
+def test_charger_filieres():
+    filieres = charger_filieres()
+
+    assert len(filieres) == 3
+    assert "apres_college" in filieres
+    assert "apres_tronc_commun" in filieres
+    assert "options_2bac" in filieres
+
+
+def test_charger_metiers():
+    metiers = charger_metiers()
+
+    assert len(metiers) == 12
+    assert metiers[0]["nom"] == "Développeur informatique"
+
+
+def test_calculer_score():
+    notes = {
+        "mathematiques": 16,
+        "informatique": 18,
+        "physique": 14
+    }
+
+    assert calculer_score(notes) == 16.0
+
+
+def test_notes_vides():
+    assert calculer_score({}) == 0
+
+
+def test_calculer_score_filiere():
+    notes = {
+        "mathematiques": 16,
+        "informatique": 18,
+        "physique": 14
+    }
+
+    matieres = ["mathematiques", "informatique"]
+
+    assert calculer_score_filiere(notes, matieres) == 17.0
+
+
+def test_recommander_filieres():
+    notes = {
+        "mathematiques": 16,
+        "informatique": 18,
+        "physique": 14
+    }
+
+    resultats = recommander_filieres(notes)
+
+    assert len(resultats) == 4
+    assert resultats[0]["score"] >= resultats[1]["score"]
+    assert resultats[0]["filiere"] == "Informatique"
+
+
+=== FICHIER : tests/test_knowledge_base.py ===
+
+import pytest
+
+from src.knowledge_base import verifier_article
+
+
+def creer_article(**modifications):
+    article = {
+        "titre": "Article test",
+        "contenu": "Contenu de test",
+        "source": None,
+        "type_source": "complementaire",
+        "date_verification": None,
+        "statut": "a_verifier",
+    }
+    article.update(modifications)
+    return article
+
+
+def test_article_a_verifier_valide():
+    article = creer_article()
+    verifier_article(article, "test.json")
+
+
+def test_article_verifie_sans_source_refuse():
+    article = creer_article(statut="verifiee")
+    with pytest.raises(ValueError, match="source"):
+        verifier_article(article, "test.json")
+
+
+def test_type_source_invalide_refuse():
+    article = creer_article(type_source="inconnue")
+    with pytest.raises(ValueError, match="Type de source invalide"):
+        verifier_article(article, "test.json")
+
+
+def test_date_invalide_refuse():
+    article = creer_article(date_verification="15/12/2026")
+    with pytest.raises(ValueError, match="Date invalide"):
+        verifier_article(article, "test.json")
+
+
+def test_article_verifie_complet_accepte():
+    article = creer_article(
+        source="https://exemple.ma/document",
+        type_source="officielle",
+        date_verification="2026-12-15",
+        statut="verifiee",
+    )
+    verifier_article(article, "test.json")
+
+
+=== FICHIER : tests/test_scoring.py ===
+
+import pytest
+
+from src.scoring import recommander
+from src.data_loader import (
+    charger_orientation_college,
+    charger_orientation_lycee
+)
+
+
+def test_chargement_filieres():
+    assert len(charger_orientation_college()) == 3
+    assert len(charger_orientation_lycee()) == 6
+
+
+def test_profil_scientifique():
+    notes = {
+        "mathematiques": 18,
+        "physique": 17,
+        "informatique": 18
+    }
+
+    interets = {
+        "science": 5,
+        "tech": 5
+    }
+
+    resultats = recommander(notes, interets, niveau="lycee")
+
+    assert len(resultats) == 3
+    assert resultats[0]["score"] is not None
+    assert resultats[0]["nom"] in [
+        "Sciences mathématiques",
+        "Sciences et technologies électriques",
+        "Sciences et technologies mécaniques"
+    ]
+
+
+def test_profil_litteraire():
+    notes = {
+        "francais": 18,
+        "arabe": 17,
+        "histoire_geo": 18,
+        "anglais": 16
+    }
+
+    interets = {
+        "langues": 5,
+        "societe": 5
+    }
+
+    resultats = recommander(notes, interets, niveau="lycee")
+
+    assert resultats[0]["id"] == "lettres_sciences_humaines"
+
+
+def test_note_invalide():
+    with pytest.raises(ValueError):
+        recommander(
+            {"mathematiques": 25},
+            {"science": 4},
+            niveau="lycee"
+        )
+
+
+def test_interet_invalide():
+    with pytest.raises(ValueError):
+        recommander(
+            {"mathematiques": 15},
+            {"science": 8},
+            niveau="lycee"
+        )
+
+
+def test_niveau_inconnu():
+    with pytest.raises(ValueError):
+        recommander({}, {}, niveau="inconnu")
+
+
+def test_donnees_insuffisantes():
+    resultats = recommander(
+        {"mathematiques": 17},
+        {},
+        niveau="lycee",
+        nombre=6
+    )
+
+    sciences_economiques = next(
+        r for r in resultats
+        if r["id"] == "sciences_economiques_gestion"
+    )
+
+    assert sciences_economiques["score"] is None
+    assert sciences_economiques["donnees_suffisantes"] is False
+
+
+# =================================
+# TESTS DES PRIORITES
+# =================================
+
+def test_une_priorite_valide():
+    resultats = recommander(
+        {},
+        {},
+        niveau="college",
+        priorites=["programmation"]
+    )
+
+    assert len(resultats) == 3
+
+    for resultat in resultats:
+        assert resultat["score_priorites"] is not None
+
+
+def test_trois_priorites_valides():
+    priorites = [
+        "programmation",
+        "cybersecurite",
+        "sciences"
+    ]
+
+    resultats = recommander(
+        {},
+        {},
+        niveau="college",
+        priorites=priorites
+    )
+
+    assert len(resultats) == 3
+    assert resultats[0]["score"] is not None
+
+
+def test_priorite_invalide():
+    with pytest.raises(ValueError):
+        recommander(
+            {},
+            {},
+            niveau="college",
+            priorites=["football"]
+        )
+
+
+def test_priorite_repetee():
+    with pytest.raises(ValueError):
+        recommander(
+            {},
+            {},
+            niveau="college",
+            priorites=[
+                "programmation",
+                "programmation"
+            ]
+        )

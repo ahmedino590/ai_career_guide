@@ -1,4 +1,3 @@
-
 from pathlib import Path
 import unicodedata
 
@@ -24,70 +23,81 @@ from src.bulletin_analyzer import analyser_bulletin_pdf
 
 def normaliser_texte(texte):
     """Supprime les accents et uniformise le texte."""
-
     texte = str(texte).strip().lower()
     texte = unicodedata.normalize("NFD", texte)
-
     texte = "".join(
         caractere
         for caractere in texte
         if unicodedata.category(caractere) != "Mn"
     )
-
     return texte
 
 
 # =========================================================
-# 2. NORMALISATION DES NOTES PDF
+# 2. NORMALISATION DES NOTES
 # =========================================================
 
-def normaliser_notes_pdf(notes_pdf):
-    """Nettoie les matières et les notes extraites du PDF."""
+CORRESPONDANCES_MATIERES = {
+    "math": "mathematiques",
+    "mathematique": "mathematiques",
+    "mathematiques": "mathematiques",
+    "francais": "francais",
+    "arabe": "arabe",
+    "anglais": "anglais",
+    "physique": "physique",
+    "physique chimie": "physique",
+    "physique-chimie": "physique",
+    "svt": "svt",
+    "sciences de la vie et de la terre": "svt",
+    "histoire": "histoire_geo",
+    "geographie": "histoire_geo",
+    "histoire geographie": "histoire_geo",
+    "histoire-geographie": "histoire_geo",
+    "histoire-geo": "histoire_geo",
+    "histoire_geo": "histoire_geo",
+    "informatique": "informatique",
+    "technologie": "technologie",
+    "education islamique": "education_islamique",
+    "education physique": "education_physique",
+    "sport": "education_physique",
+}
 
+NOMS_AFFICHAGE = {
+    "mathematiques": "Mathématiques",
+    "physique": "Physique-chimie",
+    "svt": "SVT",
+    "francais": "Français",
+    "arabe": "Arabe",
+    "anglais": "Anglais",
+    "histoire_geo": "Histoire-Géographie",
+    "informatique": "Informatique",
+    "technologie": "Technologie",
+    "education_islamique": "Éducation islamique",
+    "education_physique": "Éducation physique",
+}
+
+
+def normaliser_notes(notes):
+    """Convertit les noms de matières vers les clés de filieres.json."""
     notes_normalisees = {}
 
-    correspondances = {
-        "math": "Mathématiques",
-        "mathematique": "Mathématiques",
-        "mathematiques": "Mathématiques",
-        "francais": "Français",
-        "arabe": "Arabe",
-        "anglais": "Anglais",
-        "physique": "Physique-chimie",
-        "physique chimie": "Physique-chimie",
-        "physique-chimie": "Physique-chimie",
-        "svt": "SVT",
-        "sciences de la vie et de la terre": "SVT",
-        "histoire": "Histoire-Géographie",
-        "geographie": "Histoire-Géographie",
-        "histoire geographie": "Histoire-Géographie",
-        "histoire-geographie": "Histoire-Géographie",
-        "education islamique": "Éducation islamique",
-        "informatique": "Informatique",
-        "education physique": "Éducation physique",
-        "sport": "Éducation physique"
-    }
-
-    for matiere, note in notes_pdf.items():
-
-        matiere_originale = str(matiere).strip()
-        matiere_normalisee = normaliser_texte(matiere_originale)
-
-        nom_final = correspondances.get(
-            matiere_normalisee,
-            matiere_originale
-        )
+    for matiere, note in notes.items():
+        matiere_normalisee = normaliser_texte(matiere)
+        cle = CORRESPONDANCES_MATIERES.get(matiere_normalisee, matiere_normalisee)
 
         try:
             valeur = float(note)
-
             if 0 <= valeur <= 20:
-                notes_normalisees[nom_final] = valeur
-
+                notes_normalisees[cle] = valeur
         except (TypeError, ValueError):
             continue
 
     return notes_normalisees
+
+
+def afficher_nom_matiere(cle):
+    """Retourne un nom lisible pour une matière."""
+    return NOMS_AFFICHAGE.get(cle, cle.replace("_", " ").capitalize())
 
 
 # =========================================================
@@ -95,14 +105,10 @@ def normaliser_notes_pdf(notes_pdf):
 # =========================================================
 
 def demander_choix(message, choix_valides):
-
     while True:
-
         choix = input(message).strip()
-
         if choix in choix_valides:
             return choix
-
         print("Choix invalide. Réessayez.")
 
 
@@ -111,50 +117,38 @@ def demander_choix(message, choix_valides):
 # =========================================================
 
 def saisir_notes():
-
     notes = {}
-
     print("\n" + "=" * 50)
     print("SAISIE DES NOTES")
     print("=" * 50)
-
     print("Saisissez vos notes sur 20.")
     print("Tapez 'fin' lorsque vous avez terminé.\n")
 
     while True:
-
         matiere = input("Nom de la matière : ").strip()
-
         if normaliser_texte(matiere) == "fin":
             break
-
         if not matiere:
             print("Le nom de la matière ne peut pas être vide.")
             continue
 
         while True:
-
-            valeur = input(
-                f"Note en {matiere} (sur 20) : "
-            ).strip().replace(",", ".")
-
+            valeur = input(f"Note en {matiere} (sur 20) : ").strip().replace(",", ".")
             try:
                 note = float(valeur)
-
                 if not 0 <= note <= 20:
                     print("La note doit être comprise entre 0 et 20.")
                     continue
-
                 notes[matiere] = note
                 break
-
             except ValueError:
                 print("Veuillez saisir une note numérique.")
 
     if not notes:
         print("Aucune note saisie.")
+        return {}
 
-    return notes
+    return normaliser_notes(notes)
 
 
 # =========================================================
@@ -162,7 +156,6 @@ def saisir_notes():
 # =========================================================
 
 def importer_bulletin():
-
     print("\n" + "=" * 50)
     print("IMPORTATION DU BULLETIN SCOLAIRE")
     print("=" * 50)
@@ -182,43 +175,36 @@ def importer_bulletin():
         return {}
 
     try:
-
-        # Analyse complète du bulletin.
         donnees = analyser_bulletin_pdf(str(fichier))
 
         if not isinstance(donnees, dict):
             print("Format de données du bulletin invalide.")
             return {}
 
-        # CORRECTION : récupérer uniquement les notes des matières.
         notes_pdf = donnees.get("notes", {})
 
         if not notes_pdf:
             print("Aucune note n'a été détectée dans le bulletin.")
             return {}
 
-        notes = normaliser_notes_pdf(notes_pdf)
+        notes = normaliser_notes(notes_pdf)
 
         if not notes:
             print("Aucune note valide n'a été extraite.")
             return {}
 
         print("\nNotes détectées :")
-
         for matiere, note in notes.items():
-            print(f"- {matiere} : {note}/20")
+            print(f"- {afficher_nom_matiere(matiere)} : {note}/20")
 
         moyenne = donnees.get("moyenne_generale")
-
         if moyenne is not None:
             print(f"\nMoyenne générale : {moyenne}/20")
 
         print(f"Nombre de matières : {len(notes)}")
-
         return notes
 
     except Exception as erreur:
-
         print(f"Erreur pendant l'analyse du bulletin : {erreur}")
         return {}
 
@@ -228,92 +214,67 @@ def importer_bulletin():
 # =========================================================
 
 def verifier_corriger_notes(notes):
-
     notes = dict(notes)
 
     while True:
-
         print("\n" + "=" * 50)
         print("VÉRIFICATION DES NOTES")
         print("=" * 50)
 
         for i, (matiere, note) in enumerate(notes.items(), start=1):
-            print(f"{i}. {matiere} : {note}/20")
+            print(f"{i}. {afficher_nom_matiere(matiere)} : {note}/20")
 
         print("\n1. Confirmer les notes")
         print("2. Corriger une note")
         print("3. Ajouter une matière")
         print("4. Supprimer une matière")
 
-        choix = demander_choix(
-            "\nVotre choix : ",
-            ["1", "2", "3", "4"]
-        )
+        choix = demander_choix("\nVotre choix : ", ["1", "2", "3", "4"])
 
         if choix == "1":
             return notes
 
         elif choix == "2":
-
-            matiere = input(
-                "Nom exact de la matière à corriger : "
-            ).strip()
-
-            if matiere not in notes:
+            matiere = input("Nom exact de la matière à corriger : ").strip()
+            cle = CORRESPONDANCES_MATIERES.get(normaliser_texte(matiere), normaliser_texte(matiere))
+            if cle not in notes:
                 print("Cette matière n'existe pas.")
                 continue
 
             while True:
-
-                valeur = input(
-                    "Nouvelle note sur 20 : "
-                ).strip().replace(",", ".")
-
+                valeur = input("Nouvelle note sur 20 : ").strip().replace(",", ".")
                 try:
                     note = float(valeur)
-
                     if 0 <= note <= 20:
-                        notes[matiere] = note
+                        notes[cle] = note
                         break
-
                     print("La note doit être entre 0 et 20.")
-
                 except ValueError:
                     print("Veuillez saisir un nombre valide.")
 
         elif choix == "3":
-
-            matiere = input(
-                "Nom de la nouvelle matière : "
-            ).strip()
-
+            matiere = input("Nom de la nouvelle matière : ").strip()
             if not matiere:
                 print("Nom invalide.")
                 continue
 
-            valeur = input(
-                "Note sur 20 : "
-            ).strip().replace(",", ".")
+            cle = CORRESPONDANCES_MATIERES.get(normaliser_texte(matiere), normaliser_texte(matiere))
 
+            valeur = input("Note sur 20 : ").strip().replace(",", ".")
             try:
                 note = float(valeur)
-
                 if 0 <= note <= 20:
-                    notes[matiere] = note
+                    notes[cle] = note
                 else:
                     print("La note doit être entre 0 et 20.")
-
             except ValueError:
                 print("Veuillez saisir un nombre valide.")
 
         elif choix == "4":
-
-            matiere = input(
-                "Nom exact de la matière à supprimer : "
-            ).strip()
-
-            if matiere in notes:
-                del notes[matiere]
+            matiere = input("Nom exact de la matière à supprimer : ").strip()
+            cle = CORRESPONDANCES_MATIERES.get(normaliser_texte(matiere), normaliser_texte(matiere))
+            if cle in notes:
+                del notes[cle]
                 print("Matière supprimée.")
             else:
                 print("Cette matière n'existe pas.")
@@ -324,22 +285,16 @@ def verifier_corriger_notes(notes):
 # =========================================================
 
 def choisir_source_notes():
-
     print("\nComment souhaitez-vous fournir vos notes ?")
     print("1. Saisie manuelle")
     print("2. Importer un bulletin PDF")
 
-    choix = demander_choix(
-        "Votre choix : ",
-        ["1", "2"]
-    )
+    choix = demander_choix("Votre choix : ", ["1", "2"])
 
     if choix == "1":
         notes = saisir_notes()
-
     else:
         notes = importer_bulletin()
-
         if not notes:
             print("\nL'importation n'a pas abouti.")
             print("Vous pouvez saisir vos notes manuellement.")
@@ -356,15 +311,11 @@ def choisir_source_notes():
 # =========================================================
 
 def score_sur_100(score):
-
     try:
         score = float(score)
-
         if 0 <= score <= 1:
             return round(score * 100, 1)
-
         return round(score, 1)
-
     except (TypeError, ValueError):
         return 0
 
@@ -374,7 +325,6 @@ def score_sur_100(score):
 # =========================================================
 
 def afficher_recommandations(resultats):
-
     print("\n" + "=" * 60)
     print("RECOMMANDATIONS DE WIJHA")
     print("=" * 60)
@@ -384,7 +334,6 @@ def afficher_recommandations(resultats):
         return
 
     for i, resultat in enumerate(resultats, start=1):
-
         nom = (
             resultat.get("nom")
             or resultat.get("filiere")
@@ -393,27 +342,15 @@ def afficher_recommandations(resultats):
         )
 
         score = score_sur_100(resultat.get("score", 0))
-
         print(f"\n{i}. {nom}")
         print(f"   Score global : {score}/100")
 
-        if "score_notes" in resultat:
-            print(
-                f"   Score scolaire : "
-                f"{resultat['score_notes']}"
-            )
-
-        if "score_interets" in resultat:
-            print(
-                f"   Score intérêts : "
-                f"{resultat['score_interets']}"
-            )
-
-        if "score_priorites" in resultat:
-            print(
-                f"   Score priorités : "
-                f"{resultat['score_priorites']}"
-            )
+        if "score_notes" in resultat and resultat["score_notes"] is not None:
+            print(f"   Score scolaire : {round(resultat['score_notes'] * 100, 1)}/100")
+        if "score_interets" in resultat and resultat["score_interets"] is not None:
+            print(f"   Score intérêts : {round(resultat['score_interets'] * 100, 1)}/100")
+        if "score_priorites" in resultat and resultat["score_priorites"] is not None:
+            print(f"   Score priorités : {round(resultat['score_priorites'] * 100, 1)}/100")
 
 
 # =========================================================
@@ -421,22 +358,18 @@ def afficher_recommandations(resultats):
 # =========================================================
 
 def afficher_metiers(resultats):
-
     print("\n" + "=" * 60)
     print("MÉTIERS ASSOCIÉS AUX FILIÈRES")
     print("=" * 60)
 
     for resultat in resultats or []:
-
         identifiant = resultat.get("id")
-
         nom_filiere = (
             resultat.get("nom")
             or resultat.get("filiere")
             or identifiant
             or "Filière inconnue"
         )
-
         print(f"\nFilière : {nom_filiere}")
 
         if not identifiant:
@@ -444,30 +377,18 @@ def afficher_metiers(resultats):
             continue
 
         try:
-
             metiers = charger_metiers_par_filiere(identifiant)
-
             if not metiers:
                 print("Aucun métier associé dans la base de données.")
                 continue
 
             for metier in metiers:
-
                 if isinstance(metier, dict):
-
-                    nom = (
-                        metier.get("nom")
-                        or metier.get("titre")
-                        or "Métier"
-                    )
-
+                    nom = metier.get("nom") or metier.get("titre") or "Métier"
                     description = metier.get("description", "")
-
                     print(f"- {nom}")
-
                     if description:
                         print(f"  {description}")
-
                 else:
                     print(f"- {metier}")
 
@@ -479,38 +400,36 @@ def afficher_metiers(resultats):
 # 11. AFFICHER LES PROFILS À EXPLORER
 # =========================================================
 
-def afficher_profils_a_explorer(interets):
-
+def afficher_profils_a_explorer(notes, interets, niveau="lycee", priorites=None):
+    """Affiche les filières à explorer : bonnes notes mais intérêts faibles."""
     print("\n" + "=" * 60)
     print("PROFILS À EXPLORER")
     print("=" * 60)
 
     try:
-
-        profils = detecter_profils_a_explorer(interets)
+        profils = detecter_profils_a_explorer(
+            notes, interets, niveau, priorites
+        )
 
         if not profils:
             print("Aucun profil supplémentaire détecté.")
             return
 
         for profil in profils:
-
             if isinstance(profil, dict):
-
                 nom = (
                     profil.get("nom")
                     or profil.get("domaine")
                     or profil.get("profil")
                     or "Profil"
                 )
-
                 print(f"- {nom}")
-
-                description = profil.get("description")
-
+                description = (
+                    profil.get("message_exploration")
+                    or profil.get("description")
+                )
                 if description:
                     print(f"  {description}")
-
             else:
                 print(f"- {profil}")
 
@@ -523,76 +442,55 @@ def afficher_profils_a_explorer(interets):
 # =========================================================
 
 def main():
-
     print("\n" + "=" * 60)
     print("BIENVENUE DANS WIJHA")
     print("Votre assistant intelligent d'orientation scolaire")
     print("=" * 60)
 
-    # Choix du niveau scolaire
-
     print("\nQuel est votre niveau scolaire ?")
     print("1. Collège")
     print("2. Lycée")
-    print("3. Autre niveau (non disponible pour le moment)")
+    print("3. Supérieur (après le bac)")
 
-    choix_niveau = demander_choix(
-        "\nVotre choix : ",
-        ["1", "2"]
-    )
+    choix_niveau = demander_choix("\nVotre choix : ", ["1", "2", "3"])
 
     if choix_niveau == "1":
         niveau = "college"
         print("\nNiveau sélectionné : Collège")
-
-    else:
+    elif choix_niveau == "2":
         niveau = "lycee"
         print("\nNiveau sélectionné : Lycée")
-
-    # Saisie ou importation des notes
+    else:
+        niveau = "superieur"
+        print("\nNiveau sélectionné : Supérieur (après le bac)")
 
     notes = choisir_source_notes()
-
     if not notes:
         print("\nImpossible de continuer sans notes.")
         return
-
-    # Questionnaire des intérêts
 
     print("\n" + "=" * 60)
     print("QUESTIONNAIRE DES INTÉRÊTS")
     print("=" * 60)
 
-    interets = saisir_interets_details(
-        niveau=niveau
-    )
-
+    interets = saisir_interets_details(niveau=niveau)
     if not interets:
         print("Aucun intérêt renseigné.")
         return
-
-    # Classement des priorités
 
     print("\n" + "=" * 60)
     print("CLASSEMENT DES PRIORITÉS")
     print("=" * 60)
 
-    priorites = saisir_priorites_interets(
-        niveau=niveau,
-        nombre=3
-    )
-
+    priorites = saisir_priorites_interets(niveau=niveau, nombre=3)
     if not priorites:
         print("Aucune priorité classée.")
-
-    # Calcul des recommandations
 
     print("\n" + "=" * 60)
     print("CALCUL DES RECOMMANDATIONS")
     print("=" * 60)
 
     try:
-
         resultats = recommander(
             notes=notes,
             interets=interets,
@@ -600,52 +498,33 @@ def main():
             nombre=3,
             priorites=priorites
         )
-
     except Exception as erreur:
-
-        print(
-            f"Erreur pendant le calcul des recommandations : {erreur}"
-        )
+        print(f"Erreur pendant le calcul des recommandations : {erreur}")
         return
 
     if not resultats:
         print("Aucune recommandation n'a été générée.")
         return
 
-    # Affichage des recommandations
-
     afficher_recommandations(resultats)
-
-    # Affichage des métiers
-
     afficher_metiers(resultats)
-
-    # Profils complémentaires
-
-    afficher_profils_a_explorer(interets)
-
-    # Analyse par intelligence artificielle
+    afficher_profils_a_explorer(notes, interets, niveau, priorites)
 
     print("\n" + "=" * 60)
     print("ANALYSE INTELLIGENTE DE VOTRE PROFIL")
     print("=" * 60)
 
     try:
-
         explications = expliquer_recommandations(
-            notes,
-            interets,
-            resultats,
-            priorites
+            notes, interets, resultats, priorites
         )
-
+        if explications:
+            print(explications)
     except Exception as erreur:
-
         print(f"Erreur pendant l'analyse IA : {erreur}")
         explications = None
 
     print("\nAnalyse terminée.")
-
     return explications
 
 

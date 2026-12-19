@@ -1,4 +1,3 @@
-
 QUESTIONS_INTERETS = {
     "college": {
         "programmation": "Aimerais-tu créer un petit jeu vidéo ou une application ?",
@@ -21,6 +20,17 @@ QUESTIONS_INTERETS = {
         "langues": "Aimerais-tu travailler dans la communication ou les relations internationales ?",
         "creativite": "Aimerais-tu concevoir des produits, des interfaces ou des projets créatifs ?",
         "societe": "Aimerais-tu analyser les questions économiques, politiques, historiques et sociales ?"
+    },
+    "superieur": {
+        "programmation": "Aimerais-tu concevoir des logiciels, des applications ou des systèmes complexes ?",
+        "cybersecurite": "Aimerais-tu te spécialiser dans la protection des systèmes et des réseaux ?",
+        "sciences": "Aimerais-tu approfondir la recherche scientifique ou l'ingénierie de pointe ?",
+        "sante": "Aimerais-tu étudier la médecine, la pharmacie ou les sciences biomédicales ?",
+        "electronique": "Aimerais-tu concevoir des systèmes embarqués, des robots ou des objets connectés ?",
+        "commerce": "Aimerais-tu te former au management, à la finance ou à l'entrepreneuriat ?",
+        "langues": "Aimerais-tu travailler dans la traduction, le tourisme ou les relations internationales ?",
+        "creativite": "Aimerais-tu concevoir des projets artistiques, du design ou de l'architecture ?",
+        "societe": "Aimerais-tu étudier le droit, la sociologie, l'histoire ou les sciences politiques ?"
     }
 }
 
@@ -31,7 +41,9 @@ def saisir_interets_details(niveau="lycee"):
     niveau = niveau.lower().strip()
 
     if niveau not in QUESTIONS_INTERETS:
-        raise ValueError("Niveau invalide. Utilisez 'college' ou 'lycee'.")
+        raise ValueError(
+            "Niveau invalide. Utilisez 'college', 'lycee' ou 'superieur'."
+        )
 
     questions = QUESTIONS_INTERETS[niveau]
     interets = {}
@@ -67,7 +79,9 @@ def saisir_priorites_interets(niveau="lycee", nombre=3):
     niveau = niveau.lower().strip()
 
     if niveau not in QUESTIONS_INTERETS:
-        raise ValueError("Niveau invalide. Utilisez 'college' ou 'lycee'.")
+        raise ValueError(
+            "Niveau invalide. Utilisez 'college', 'lycee' ou 'superieur'."
+        )
 
     categories = list(QUESTIONS_INTERETS[niveau].keys())
 

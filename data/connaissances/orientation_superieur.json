@@ -1,0 +1,82 @@
+[
+  {
+    "titre": "Orientation après le baccalauréat au Maroc",
+    "contenu": "Au Maroc, après le baccalauréat, les élèves peuvent choisir entre plusieurs types de formations : les classes préparatoires aux grandes écoles (CPGE), les écoles d'ingénieurs (ENSA, ENSAM, EMI...), les écoles de commerce (ENCG, ISCAE...), les facultés (FSJES, Faculté des Lettres, Faculté des Sciences...), les écoles de médecine (FMP, FMD, FMPR...), les écoles d'architecture et les instituts spécialisés. Les conditions d'admission, les seuils et les procédures varient selon les établissements et doivent être vérifiées auprès des sources officielles.",
+    "source": null,
+    "type_source": "officielle",
+    "date_verification": null,
+    "statut": "a_verifier"
+  },
+  {
+    "titre": "Les classes préparatoires aux grandes écoles (CPGE)",
+    "contenu": "Les CPGE préparent en deux ans aux concours d'entrée des grandes écoles d'ingénieurs et de commerce. Les principales filières sont MPSI, PCSI, PTSI, BCPST, ECS, ECT et littéraires. L'admission se fait sur dossier scolaire, notamment les notes de mathématiques, physique et français. Les CPGE sont exigeantes et demandent un travail régulier et autonome. Les conditions précises doivent être vérifiées auprès des lycées concernés.",
+    "source": null,
+    "type_source": "complementaire",
+    "date_verification": null,
+    "statut": "a_verifier"
+  },
+  {
+    "titre": "Les écoles d'ingénieurs au Maroc (ENSA, ENSAM, EMI)",
+    "contenu": "Les écoles d'ingénieurs au Maroc recrutent principalement après le bac scientifique (sciences mathématiques, sciences physiques, sciences et technologies électriques ou mécaniques) ou après les CPGE. L'admission se fait sur concours ou sur dossier. Les formations durent généralement cinq ans après le bac. Les spécialités varient selon les écoles : génie civil, génie électrique, informatique, génie industriel, etc. Les conditions exactes d'admission doivent être vérifiées auprès de chaque école.",
+    "source": null,
+    "type_source": "complementaire",
+    "date_verification": null,
+    "statut": "a_verifier"
+  },
+  {
+    "titre": "Les études de médecine, pharmacie et dentaire au Maroc",
+    "contenu": "Les études de médecine, de pharmacie et de médecine dentaire sont accessibles après le baccalauréat scientifique, généralement avec de très bonnes notes en sciences de la vie et de la Terre, physique et mathématiques. L'admission se fait sur dossier ou sur concours selon les facultés. Les études durent entre six et neuf ans selon la spécialité. Les conditions précises d'admission et les seuils doivent être vérifiés auprès des facultés concernées.",
+    "source": null,
+    "type_source": "complementaire",
+    "date_verification": null,
+    "statut": "a_verifier"
+  },
+  {
+    "titre": "Les écoles de commerce et de gestion au Maroc (ENCG, ISCAE)",
+    "contenu": "Les écoles de commerce et de gestion recrutent après le baccalauréat, souvent sur concours ou sur dossier. Elles préparent aux métiers de la finance, du marketing, de la gestion, de la comptabilité et du commerce international. Les formations durent généralement cinq ans après le bac. Les conditions d'admission et les frais de scolarité varient selon les établissements et doivent être vérifiés auprès de chaque école.",
+    "source": null,
+    "type_source": "complementaire",
+    "date_verification": null,
+    "statut": "a_verifier"
+  },
+  {
+    "titre": "Les facultés des sciences, lettres et sciences humaines au Maroc",
+    "contenu": "Les facultés (FSJES, Faculté des Lettres et Sciences Humaines, Faculté des Sciences) accueillent les bacheliers selon leur filière. Elles préparent à des licences fondamentales ou professionnelles, puis à des masters et des doctorats. L'accès est généralement ouvert aux titulaires du baccalauréat, mais certaines filières peuvent être sélectives. Les conditions d'inscription et les parcours doivent être vérifiés auprès de chaque faculté.",
+    "source": null,
+    "type_source": "complementaire",
+    "date_verification": null,
+    "statut": "a_verifier"
+  },
+  {
+    "titre": "Les écoles d'architecture au Maroc",
+    "contenu": "Les écoles d'architecture au Maroc recrutent après le baccalauréat, souvent sur concours (épreuves de dessin, de créativité et de culture générale). Les études durent généralement cinq ans. Elles préparent aux métiers d'architecte, d'urbaniste et de designer d'espace. Les conditions d'admission et les épreuves du concours doivent être vérifiées auprès de chaque école.",
+    "source": null,
+    "type_source": "complementaire",
+    "date_verification": null,
+    "statut": "a_verifier"
+  },
+  {
+    "titre": "Les études d'informatique au Maroc après le bac",
+    "contenu": "Après le bac, les études d'informatique peuvent se faire à l'université (licence en informatique, licence professionnelle), dans les écoles d'ingénieurs (ENSA, ENSIAS, EMI) ou dans des établissements privés. Les formations couvrent le développement logiciel, les réseaux, la cybersécurité, l'intelligence artificielle et la science des données. Les conditions d'admission varient selon les établissements et doivent être vérifiées.",
+    "source": null,
+    "type_source": "complementaire",
+    "date_verification": null,
+    "statut": "a_verifier"
+  },
+  {
+    "titre": "Les études de droit et de sciences politiques au Maroc",
+    "contenu": "Les études de droit et de sciences politiques se font principalement à la faculté (FSJES) ou dans certaines écoles spécialisées. Elles préparent aux métiers d'avocat, de magistrat, de juriste, de diplomate ou d'enseignant-chercheur. L'accès se fait généralement après le baccalauréat, avec parfois des concours pour certaines filières ou écoles. Les conditions doivent être vérifiées auprès des établissements concernés.",
+    "source": null,
+    "type_source": "complementaire",
+    "date_verification": null,
+    "statut": "a_verifier"
+  },
+  {
+    "titre": "Choisir entre CPGE, école d'ingénieurs et faculté",
+    "contenu": "Le choix entre CPGE, école d'ingénieurs et faculté dépend du projet de l'élève, de sa capacité de travail, de son autonomie et de ses résultats scolaires. Les CPGE demandent un rythme intense et préparent aux concours. Les écoles d'ingénieurs offrent une formation professionnalisante. La faculté permet des parcours plus progressifs et ouvre vers la recherche ou l'enseignement. Il est recommandé de comparer les programmes, les débouchés et les conditions d'admission avant de décider.",
+    "source": null,
+    "type_source": "complementaire",
+    "date_verification": null,
+    "statut": "a_verifier"
+  }
+]

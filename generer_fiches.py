@@ -19,6 +19,21 @@ DESCRIPTIONS = {
     12: "conçoit des systèmes qui font fonctionner des machines automatiquement, comme des robots ou des chaînes de production.",
 }
 
+DOMAINES_ETUDES = {
+    1: "informatique, développement logiciel",
+    2: "informatique, réseaux et sécurité des systèmes",
+    3: "informatique et mathématiques appliquées",
+    4: "génie électrique et électronique",
+    5: "génie civil et construction",
+    6: "biologie et sciences de la vie",
+    7: "gestion et économie",
+    8: "design et communication visuelle",
+    9: "informatique et développement web",
+    10: "informatique, réseaux et sécurité des systèmes",
+    11: "mathématiques, statistiques et informatique",
+    12: "automatisation, électronique et robotique",
+}
+
 noms_filieres = {f["id"]: f["nom"] for f in charger_orientation_lycee()}
 fiches = []
 
@@ -31,6 +46,9 @@ for m in charger_metiers():
         f"{DESCRIPTIONS.get(m['id'], 'exerce ce métier.')} "
         f"Compétences utiles : {', '.join(m['competences'])}. "
         f"Filières du lycée associées dans notre base : {filieres}. "
+        "Après le lycée, ce métier se prépare en général dans ce domaine "
+        f"d'études : {DOMAINES_ETUDES.get(m['id'], 'à préciser')} "
+        "(indication générale, sans école, condition d'admission ni durée). "
         "Les études précises, les débouchés et le marché du travail au Maroc "
         "ne sont pas renseignés dans notre base et doivent être vérifiés."
     )

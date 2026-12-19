@@ -9,7 +9,6 @@ ATTENTION : version de DÉMO. Il n'y a ni comptes ni authentification :
 une seule session en mémoire, partagée par tous les appareils connectés.
 """
 import os
-import re
 import tempfile
 import unicodedata
 
@@ -24,10 +23,16 @@ from src.scoring import recommander
 
 router = APIRouter(prefix="/api/v1")
 
-SESSION = {"prenom": "Élève", "age": 14, "notes": {}, "interets": {},
-           "priorites": [], "historique": []}
+SESSION = {
+    "prenom": "Élève",
+    "age": 14,
+    "niveau": "lycee",
+    "notes": {},
+    "interets": {},
+    "priorites": [],
+    "historique": []
+}
 
-# Noms de matières (bulletin ou saisie) -> clés utilisées dans filieres.json
 CLES_MATIERES = {
     "math": "mathematiques", "mathematique": "mathematiques",
     "mathematiques": "mathematiques",
@@ -78,6 +83,7 @@ def cles_notes(notes):
 class Profil(BaseModel):
     prenom: str = "Élève"
     age: int = 14
+    niveau: str = "lycee"
     notes: dict[str, float] = Field(default_factory=dict)
     interets: dict[str, float] = Field(default_factory=dict)
     priorites: list[str] = Field(default_factory=list)
@@ -90,17 +96,26 @@ class Message(BaseModel):
 @router.post("/demo/profil")
 def definir_profil(p: Profil):
     """Remplit la session de démo (notes + intérêts saisis hors du front)."""
-    SESSION.update(prenom=p.prenom, age=p.age, notes=cles_notes(p.notes),
-                   interets=p.interets, priorites=p.priorites, historique=[])
+    SESSION.update(
+        prenom=p.prenom,
+        age=p.age,
+        niveau=p.niveau,
+        notes=cles_notes(p.notes),
+        interets=p.interets,
+        priorites=p.priorites,
+        historique=[]
+    )
     return {"ok": True, "notes_reconnues": sorted(SESSION["notes"])}
 
 
 @router.post("/assistant/messages")
 def assistant(m: Message):
-    profil = {"age": SESSION["age"],
-              "niveau": "tronc commun : choix de la filière du lycée",
-              "notes_sur_20": SESSION["notes"],
-              "interets_sur_5": SESSION["interets"]}
+    profil = {
+        "age": SESSION["age"],
+        "niveau": SESSION["niveau"],
+        "notes_sur_20": SESSION["notes"],
+        "interets_sur_5": SESSION["interets"]
+    }
     try:
         reponse = envoyer_message(m.message, SESSION["historique"], profil)
         return {"reply": reponse}
@@ -132,48 +147,60 @@ async def rapport(file: UploadFile = File(...)):
     notes = cles_notes(res.get("notes", {}))
     if not notes:
         raise HTTPException(status_code=422, detail="Aucune note reconnue.")
-    SESSION["notes"].update(notes)   # à valider par l'élève et le parent
+    SESSION["notes"].update(notes)
     return {"jobId": "session-demo"}
 
 
 def construire_dashboard():
     notes, interets = SESSION["notes"], SESSION["interets"]
+    niveau = SESSION.get("niveau", "lycee")
     moyenne = round(sum(notes.values()) / len(notes), 1) if notes else 0
     completion = round(50 * min(len(notes), 8) / 8 + 50 * min(len(interets), 9) / 9)
 
     careers = []
     if notes or interets:
         try:
-            top = recommander(notes, interets, niveau="lycee", nombre=3,
-                              priorites=SESSION["priorites"] or None)
+            top = recommander(
+                notes, interets,
+                niveau=niveau,
+                nombre=3,
+                priorites=SESSION["priorites"] or None
+            )
         except Exception:
             top = []
         vus = set()
         for f in top:
-            if f["score"] is None:
-                continue
+            score_affiche = f["score"] if f["score"] is not None else 0
             for m in charger_metiers_par_filiere(f["id"]):
                 if m["id"] in vus:
                     continue
                 vus.add(m["id"])
                 comp = ", ".join(m.get("competences", []))
                 careers.append({
-                    "id": f"career_{m['id']}", "title": m["nom"],
+                    "id": f"career_{m['id']}",
+                    "title": m["nom"],
                     "category": f["nom"],
                     "description": f"Compétences : {comp}" if comp else "",
-                    "match": f["score"],
+                    "match": score_affiche,
                     "studyYears": m.get("annees_etudes", 0),
                 })
     return {
-        "user": {"id": "session-demo", "firstName": SESSION["prenom"],
-                 "age": SESSION["age"]},
+        "user": {
+            "id": "session-demo",
+            "firstName": SESSION["prenom"],
+            "age": SESSION["age"]
+        },
         "profileCompletion": completion,
         "average": moyenne,
         "discoveredCareers": len(careers),
-        "interests": [{"name": NOMS_INTERETS.get(k, k), "score": round(v / 5 * 100)}
-                      for k, v in interets.items()],
-        "subjects": [{"name": NOMS_MATIERES.get(k, k), "score": v, "trend": 0}
-                     for k, v in notes.items()],
+        "interests": [
+            {"name": NOMS_INTERETS.get(k, k), "score": round(v / 5 * 100)}
+            for k, v in interets.items()
+        ],
+        "subjects": [
+            {"name": NOMS_MATIERES.get(k, k), "score": v, "trend": 0}
+            for k, v in notes.items()
+        ],
         "careers": careers,
     }
 
@@ -209,8 +236,10 @@ def prompt_bulletin(notes, moyenne, forts, a_renforcer):
     lignes_notes = "\n".join(
         f"- {NOMS_MATIERES.get(m, m)} : {v}/20 ({niveaux[m]['niveau']})"
         for m, v in notes.items())
-    noms = lambda cles: ", ".join(NOMS_MATIERES.get(c, c) for c in cles) or "aucun"
-    return f"""Tu aides un élève marocain de tronc commun à comprendre son bulletin.
+    noms = lambda cles: ", ".join(NOMS_MATIERES.get(c, c) for c in cles) or "aucune"
+    plus_faible = min(notes, key=notes.get)
+    nom_faible = NOMS_MATIERES.get(plus_faible, plus_faible)
+    return f"""Tu aides un élève marocain à comprendre son bulletin.
 Tu es un assistant numérique, pas un conseiller humain.
 
 NOTES ET NIVEAUX CALCULES PAR PYTHON :
@@ -219,15 +248,22 @@ NOTES ET NIVEAUX CALCULES PAR PYTHON :
 Moyenne : {moyenne}/20
 Points forts : {noms(forts)}
 Matières à renforcer : {noms(a_renforcer)}
+Matière la moins forte : {nom_faible} ({notes[plus_faible]}/20)
 
 CONSIGNES :
-- Réponds en 120 mots maximum, en phrases simples, sans titres ni listes.
+- Réponds en 100 mots maximum, en phrases simples, sans titres ni listes.
 - Utilise "tu". Ne suppose pas le genre de l'élève.
+- Reprends exactement le niveau indiqué pour chaque matière :
+  écris "très bon résultat" seulement pour le niveau "Très bon résultat",
+  et "bon résultat" pour le niveau "Bon résultat".
 - Commence par les points forts, puis donne une méthode concrète
   pour chaque matière à renforcer.
-- N'invente aucune note et ne modifie pas les niveaux.
-- Ne parle d'aucune filière, d'aucun établissement ni d'aucun site.
-- Ne juge pas les capacités de l'élève. Termine par une phrase positive.
+- Si aucune matière n'est à renforcer, propose une façon concrète de
+  progresser encore en {nom_faible}, sans la présenter comme un problème.
+- N'écris jamais les mots "capacités", "talent" ni "doué".
+- N'invente aucune note. Ne parle d'aucune filière, d'aucun établissement
+  ni d'aucun site.
+- Termine par une phrase positive.
 """
 
 

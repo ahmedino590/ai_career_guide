@@ -3,7 +3,6 @@ import re
 import urllib.request
 import urllib.error
 
-
 from src.config import OLLAMA_URL, OLLAMA_MODEL as MODEL, AI_TIMEOUT
 
 
@@ -23,21 +22,19 @@ DESCRIPTIONS_INTERETS = {
 
 def convertir_score_100(valeur):
     """Convertit un score entre 0 et 1 ou déjà sur 100."""
-
     if valeur is None:
         return None
-
-    valeur = float(valeur)
-
+    try:
+        valeur = float(valeur)
+    except (TypeError, ValueError):
+        return None
     if 0 <= valeur <= 1:
         return round(valeur * 100, 1)
-
     return round(valeur, 1)
 
 
 def nom_domaine(categorie):
     """Retourne un nom lisible pour un domaine."""
-
     return DESCRIPTIONS_INTERETS.get(
         categorie,
         str(categorie).replace("_", " ")
@@ -46,7 +43,6 @@ def nom_domaine(categorie):
 
 def preparer_faits(notes, interets, resultats, priorites=None):
     """Prépare les informations calculées par Python."""
-
     if priorites is None:
         priorites = []
 
@@ -65,29 +61,19 @@ def preparer_faits(notes, interets, resultats, priorites=None):
     }
 
     for resultat in resultats:
-
+        points = resultat.get("points_attention", []) or []
         faits["recommandations"].append({
             "id": resultat.get("id"),
             "filiere": resultat.get("nom", "Filière inconnue"),
-            "score_global_sur_100": convertir_score_100(
-                resultat.get("score")
-            ),
-            "score_notes_sur_100": convertir_score_100(
-                resultat.get("score_notes")
-            ),
-            "score_interets_sur_100": convertir_score_100(
-                resultat.get("score_interets")
-            ),
-            "score_priorites_sur_100": convertir_score_100(
-                resultat.get("score_priorites")
-            ),
+            "score_global_sur_100": convertir_score_100(resultat.get("score")),
+            "score_notes_sur_100": convertir_score_100(resultat.get("score_notes")),
+            "score_interets_sur_100": convertir_score_100(resultat.get("score_interets")),
+            "score_priorites_sur_100": convertir_score_100(resultat.get("score_priorites")),
             "couverture_notes": resultat.get("couverture_notes"),
             "couverture_interets": resultat.get("couverture_interets"),
             "couverture_globale": resultat.get("couverture"),
-            "points_attention": resultat.get("points_attention", []),
-            "donnees_suffisantes": resultat.get(
-                "donnees_suffisantes", False
-            )
+            "points_attention": [str(p) for p in points],
+            "donnees_suffisantes": resultat.get("donnees_suffisantes", False)
         })
 
     return faits
@@ -95,63 +81,53 @@ def preparer_faits(notes, interets, resultats, priorites=None):
 
 def analyser_niveau_notes(notes):
     """Interprète les notes selon les seuils du projet."""
-
     analyse = {}
+    if not notes:
+        return analyse
 
     for matiere, note in notes.items():
+        if note is None:
+            analyse[matiere] = {"note": None, "niveau": "Non renseigné"}
+            continue
+        try:
+            note = float(note)
+        except (TypeError, ValueError):
+            analyse[matiere] = {"note": None, "niveau": "Non renseigné"}
+            continue
 
         if note <= 5:
             niveau = "Difficulté importante"
-
         elif note <= 10:
             niveau = "Point à améliorer"
-
         elif note <= 13:
             niveau = "Niveau intermédiaire"
-
         elif note <= 16:
             niveau = "Bon résultat"
-
         else:
             niveau = "Très bon résultat"
 
-        analyse[matiere] = {
-            "note": note,
-            "niveau": niveau
-        }
+        analyse[matiere] = {"note": note, "niveau": niveau}
 
     return analyse
 
 
 def verifier_conseils(conseils):
     """Vérifie la présence des cinq sections et leur contenu."""
-
     if not conseils or not conseils.strip():
         return False
 
-    titres = re.findall(
-        r"(?m)^###\s*([1-5])[.)]\s+.+$",
-        conseils
-    )
-
+    titres = re.findall(r"(?m)^###\s*([1-5])[.)]\s+.+$", conseils)
     numeros = [int(numero) for numero in titres]
-
     if numeros != [1, 2, 3, 4, 5]:
         return False
 
-    sections = re.split(
-        r"(?m)^###\s*[1-5][.)]\s+.+$",
-        conseils
-    )
-
+    sections = re.split(r"(?m)^###\s*[1-5][.)]\s+.+$", conseils)
     contenus = sections[1:]
-
     for contenu in contenus:
         if len(contenu.strip()) < 50:
             return False
 
     fin = conseils.rstrip()
-
     if not fin.endswith((".", "!", "?", "»", ")", '"')):
         return False
 
@@ -160,7 +136,6 @@ def verifier_conseils(conseils):
 
 def appeler_ollama(prompt):
     """Envoie une demande à Ollama et récupère sa réponse."""
-
     donnees = {
         "model": MODEL,
         "prompt": prompt,
@@ -180,43 +155,40 @@ def appeler_ollama(prompt):
     )
 
     with urllib.request.urlopen(requete, timeout=AI_TIMEOUT) as reponse:
-        resultat = json.loads(
-            reponse.read().decode("utf-8")
-        )
+        resultat = json.loads(reponse.read().decode("utf-8"))
 
-    return resultat.get("response", "").strip()
+    if not isinstance(resultat, dict):
+        return ""
+
+    return str(resultat.get("response", "")).strip()
 
 
 def generer_conseils(notes, interets, resultats=None, priorites=None):
-    """
-    Génère cinq conseils personnalisés avec Qwen.
-
-    Les priorités sont facultatives pour conserver
-    la compatibilité avec les anciens appels.
-    """
-
+    """Génère cinq conseils personnalisés avec Qwen."""
     if resultats is None:
         resultats = []
-
     if priorites is None:
         priorites = []
+    if not notes:
+        notes = {}
+    if not interets:
+        interets = {}
 
     interets_tries = sorted(
         interets.items(),
-        key=lambda element: element[1],
+        key=lambda element: element[1] if element[1] is not None else 0,
         reverse=True
     )
 
     interets_forts = [
         nom_domaine(categorie)
         for categorie, valeur in interets_tries
-        if valeur >= 4
+        if valeur is not None and valeur >= 4
     ]
-
     interets_faibles = [
         nom_domaine(categorie)
         for categorie, valeur in interets_tries
-        if valeur <= 2
+        if valeur is not None and valeur <= 2
     ]
 
     profil_interets = {
@@ -235,13 +207,7 @@ def generer_conseils(notes, interets, resultats=None, priorites=None):
     ]
 
     analyse_notes = analyser_niveau_notes(notes)
-
-    faits = preparer_faits(
-        notes,
-        interets,
-        resultats,
-        priorites
-    )
+    faits = preparer_faits(notes, interets, resultats, priorites)
 
     prompt = f"""
 Tu es une intelligence artificielle qui aide les élèves
@@ -423,10 +389,8 @@ L'IA conseille, mais ne décide jamais.
 """
 
     for tentative in range(2):
-
         try:
             prompt_actuel = prompt
-
             if tentative == 1:
                 prompt_actuel += """
 
@@ -441,63 +405,41 @@ N'invente aucune information.
 """
 
             conseils = appeler_ollama(prompt_actuel)
-
             if verifier_conseils(conseils):
                 return conseils
 
-            print(
-                "\nRéponse incomplète ou format invalide. "
-                "Nouvelle tentative..."
-            )
+            print("\nRéponse incomplète ou format invalide. Nouvelle tentative...")
 
-        except (
-            urllib.error.URLError,
-            json.JSONDecodeError,
-            TimeoutError
-        ) as erreur:
-
+        except (urllib.error.URLError, json.JSONDecodeError, TimeoutError) as erreur:
             if tentative == 1:
                 raise RuntimeError(
                     "Impossible d'obtenir une réponse valide de Qwen."
                 ) from erreur
-
-            print(
-                "\nErreur pendant la génération. "
-                "Nouvelle tentative..."
-            )
+            print("\nErreur pendant la génération. Nouvelle tentative...")
 
     raise RuntimeError(
-        "Qwen n'a pas produit cinq conseils complets "
-        "après deux tentatives."
+        "Qwen n'a pas produit cinq conseils complets après deux tentatives."
     )
 
 
 def conseils_secours(interets, resultats=None, priorites=None):
     """Fournit des conseils si Qwen est indisponible."""
-
     if resultats is None:
         resultats = []
-
     if priorites is None:
         priorites = []
+    if not interets:
+        interets = {}
 
-    domaines = [
-        nom_domaine(categorie)
-        for categorie in priorites
-    ]
-
+    domaines = [nom_domaine(categorie) for categorie in priorites]
     if not domaines:
         domaines = [
             nom_domaine(categorie)
             for categorie, valeur in interets.items()
-            if valeur >= 4
+            if valeur is not None and valeur >= 4
         ]
 
-    lignes = [
-        "### 1. Découvrir mes domaines préférés",
-        ""
-    ]
-
+    lignes = ["### 1. Découvrir mes domaines préférés", ""]
     if domaines:
         lignes.append(
             "Tes domaines préférés, dans l'ordre choisi, sont : "
@@ -505,8 +447,7 @@ def conseils_secours(interets, resultats=None, priorites=None):
         )
     else:
         lignes.append(
-            "Explore plusieurs domaines pour découvrir "
-            "ce qui t'intéresse le plus."
+            "Explore plusieurs domaines pour découvrir ce qui t'intéresse le plus."
         )
 
     lignes.extend([
@@ -533,25 +474,19 @@ def conseils_secours(interets, resultats=None, priorites=None):
 
     if resultats:
         lignes.append("Voici les filières proposées par l'analyse Python :")
-
         for resultat in resultats:
             nom = resultat.get("nom", "Filière inconnue")
             score = convertir_score_100(resultat.get("score"))
-
             lignes.append(f"- {nom} (score : {score}/100)")
-
-            points = resultat.get("points_attention", [])
-
+            points = resultat.get("points_attention", []) or []
             if points:
                 lignes.append(
                     "  Points à prendre en compte : "
-                    + ", ".join(points)
+                    + ", ".join(str(p) for p in points)
                 )
-
     else:
         lignes.append(
-            "Les recommandations détaillées ne sont pas disponibles "
-            "pour le moment."
+            "Les recommandations détaillées ne sont pas disponibles pour le moment."
         )
 
     lignes.extend([
@@ -567,141 +502,85 @@ def conseils_secours(interets, resultats=None, priorites=None):
     return "\n".join(lignes)
 
 
-def expliquer_recommandations(
-    notes,
-    interets,
-    resultats,
-    priorites=None
-):
+def expliquer_recommandations(notes, interets, resultats, priorites=None):
     """Affiche les résultats Python puis les conseils de Qwen."""
-
     if priorites is None:
         priorites = []
-
+    if not notes:
+        notes = {}
+    if not interets:
+        interets = {}
     if not resultats:
         return (
             "Aucune recommandation disponible. "
             "Veuillez renseigner davantage de notes et d'intérêts."
         )
 
-    faits = preparer_faits(
-        notes,
-        interets,
-        resultats,
-        priorites
-    )
+    faits = preparer_faits(notes, interets, resultats, priorites)
 
-    lignes = []
-
-    lignes.append("ANALYSE CALCULEE PAR PYTHON")
-    lignes.append("=" * 45)
-
+    lignes = ["ANALYSE CALCULEE PAR PYTHON", "=" * 45]
     lignes.append("\nNotes de l'élève :")
-
     for matiere, note in notes.items():
         lignes.append(f"- {matiere} : {note}/20")
 
     lignes.append("\nInterprétation des notes :")
-
     analyse_notes = analyser_niveau_notes(notes)
-
     for matiere, information in analyse_notes.items():
-        lignes.append(
-            f"- {matiere} : {information['niveau']}"
-        )
+        lignes.append(f"- {matiere} : {information['niveau']}")
 
     lignes.append("\nIntérêts déclarés :")
-
     for categorie, valeur in interets.items():
         lignes.append(f"- {categorie} : {valeur}/5")
 
     lignes.append("\nTrois priorités classées par l'élève :")
-
     if priorites:
         for rang, categorie in enumerate(priorites, start=1):
-            lignes.append(
-                f"{rang}. {nom_domaine(categorie)}"
-            )
+            lignes.append(f"{rang}. {nom_domaine(categorie)}")
     else:
         lignes.append("Aucune priorité classée.")
 
     lignes.append("\nCLASSEMENT DES FILIERES")
-
-    for numero, resultat in enumerate(
-        faits["recommandations"], start=1
-    ):
+    for numero, resultat in enumerate(faits["recommandations"], start=1):
         lignes.append(f"\n{numero}. {resultat['filiere']}")
-
-        lignes.append(
-            f"Score global : {resultat['score_global_sur_100']}/100"
-        )
-
-        lignes.append(
-            f"Score des notes : {resultat['score_notes_sur_100']}"
-        )
-
-        lignes.append(
-            f"Score des intérêts : {resultat['score_interets_sur_100']}"
-        )
-
+        lignes.append(f"Score global : {resultat['score_global_sur_100']}/100")
+        lignes.append(f"Score des notes : {resultat['score_notes_sur_100']}")
+        lignes.append(f"Score des intérêts : {resultat['score_interets_sur_100']}")
         if resultat["score_priorites_sur_100"] is not None:
             lignes.append(
-                "Score des priorités : "
-                f"{resultat['score_priorites_sur_100']}"
+                f"Score des priorités : {resultat['score_priorites_sur_100']}"
             )
-
-        lignes.append(
-            f"Couverture des notes : {resultat['couverture_notes']}%"
-        )
-
-        lignes.append(
-            f"Couverture des intérêts : {resultat['couverture_interets']}%"
-        )
-
-        lignes.append(
-            f"Couverture globale : {resultat['couverture_globale']}%"
-        )
-
+        lignes.append(f"Couverture des notes : {resultat['couverture_notes']}%")
+        lignes.append(f"Couverture des intérêts : {resultat['couverture_interets']}%")
+        lignes.append(f"Couverture globale : {resultat['couverture_globale']}%")
         if resultat["points_attention"]:
             lignes.append(
-                "Points d'attention : "
-                + ", ".join(resultat["points_attention"])
+                "Points d'attention : " + ", ".join(resultat["points_attention"])
             )
         else:
             lignes.append("Points d'attention : Aucun détecté")
-
         lignes.append(
             "Données suffisantes : "
             + ("Oui" if resultat["donnees_suffisantes"] else "Non")
         )
 
-    lignes.append("\n\nCONSEILS GENERES PAR QWEN")
+    # ✅ Modification : QWEN → L'IA
+    lignes.append("\n\nCONSEILS GENERES PAR L'IA")
     lignes.append("=" * 45)
     lignes.append("Génération des conseils en cours...")
 
     try:
-        conseils = generer_conseils(
-            notes,
-            interets,
-            resultats,
-            priorites
-        )
+        conseils = generer_conseils(notes, interets, resultats, priorites)
         lignes.append("\n" + conseils)
-
     except (
         RuntimeError,
         urllib.error.URLError,
         json.JSONDecodeError,
         TimeoutError
     ) as erreur:
-        lignes.append(
-            "\nQwen est indisponible ou sa réponse est invalide."
-        )
+        lignes.append("\nL'IA est indisponible ou sa réponse est invalide.")
         lignes.append(str(erreur))
         lignes.append("\nCONSEILS DE SECOURS")
         lignes.append("=" * 45)
-        lignes.append(
-            conseils_secours(interets, resultats, priorites)
-        )
+        lignes.append(conseils_secours(interets, resultats, priorites))
 
     return "\n".join(lignes)

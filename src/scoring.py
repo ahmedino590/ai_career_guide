@@ -1,8 +1,8 @@
-
 from src.data_loader import (
     charger_orientation_college,
     charger_orientation_lycee,
-    charger_options_2bac
+    charger_options_2bac,
+    charger_orientation_superieur
 )
 
 
@@ -44,7 +44,6 @@ CORRESPONDANCES_INTERETS = {
 }
 
 # Correspondances détaillées pour les filières après le collège.
-# Ces critères sont indicatifs et pourront être affinés.
 INTERETS_PAR_FILIERE_COLLEGE = {
     "tronc_commun_scientifique": {
         "sciences",
@@ -59,6 +58,49 @@ INTERETS_PAR_FILIERE_COLLEGE = {
     "tronc_commun_lettres": {
         "langues",
         "societe"
+    }
+}
+
+# Correspondances pour les filières après le bac.
+INTERETS_PAR_FILIERE_SUPERIEUR = {
+    "cpge_scientifique": {
+        "sciences",
+        "programmation",
+        "electronique"
+    },
+    "medecine": {
+        "sante",
+        "sciences"
+    },
+    "ensa": {
+        "sciences",
+        "electronique",
+        "programmation"
+    },
+    "encg": {
+        "commerce",
+        "societe",
+        "langues"
+    },
+    "fsjes": {
+        "societe",
+        "commerce",
+        "langues"
+    },
+    "informatique_superieur": {
+        "programmation",
+        "cybersecurite",
+        "sciences"
+    },
+    "lettres_superieur": {
+        "langues",
+        "societe",
+        "creativite"
+    },
+    "architecture": {
+        "creativite",
+        "electronique",
+        "sciences"
     }
 }
 
@@ -169,10 +211,6 @@ def calculer_score_priorites(filiere, priorites):
     """
     Calcule la correspondance entre les priorités de l'élève
     et les intérêts d'une filière.
-
-    Première priorité : 100 %
-    Deuxième priorité : 75 %
-    Troisième priorité : 50 %
     """
 
     if not priorites:
@@ -192,6 +230,23 @@ def calculer_score_priorites(filiere, priorites):
         valeurs = [
             valeurs_priorites[categorie]
             for categorie in categories_college
+            if categorie in valeurs_priorites
+        ]
+
+        if not valeurs:
+            return 0
+
+        return sum(valeurs) / len(valeurs)
+
+    # Calcul spécifique aux filières après le bac.
+    categories_superieur = INTERETS_PAR_FILIERE_SUPERIEUR.get(
+        filiere["id"]
+    )
+
+    if categories_superieur is not None:
+        valeurs = [
+            valeurs_priorites[categorie]
+            for categorie in categories_superieur
             if categorie in valeurs_priorites
         ]
 
@@ -293,8 +348,6 @@ def calculer_score(filiere, notes, interets, priorites=None):
         if score is not None
     ]
 
-    # La couverture des priorités ne remplace pas
-    # les réponses classiques du questionnaire.
     if score_priorites is not None and score_interets_classiques is None:
         couverture_interets = 1
 
@@ -367,8 +420,11 @@ def detecter_profils_a_explorer(
     elif niveau == "lycee":
         filieres = charger_orientation_lycee()
 
+    elif niveau == "superieur":
+        filieres = charger_orientation_superieur()
+
     else:
-        raise ValueError("Niveau inconnu : college ou lycee.")
+        raise ValueError("Niveau inconnu : college, lycee ou superieur.")
 
     profils = []
 
@@ -447,9 +503,12 @@ def recommander(
             "Le calcul des options 2BAC sera ajouté ultérieurement."
         )
 
+    elif niveau == "superieur":
+        filieres = charger_orientation_superieur()
+
     else:
         raise ValueError(
-            "Niveau inconnu : college, lycee ou 2bac."
+            "Niveau inconnu : college, lycee, 2bac ou superieur."
         )
 
     resultats = [
