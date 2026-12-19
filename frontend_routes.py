@@ -9,12 +9,14 @@ ATTENTION : version de DÉMO. Il n'y a ni comptes ni authentification :
 une seule session en mémoire, partagée par tous les appareils connectés.
 """
 import os
+import re
 import tempfile
 import unicodedata
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
+from src.ai_explainer import analyser_niveau_notes, appeler_ollama
 from src.bulletin_analyzer import analyser_bulletin_pdf
 from src.chatbot import envoyer_message
 from src.data_loader import charger_metiers_par_filiere
@@ -95,7 +97,10 @@ def definir_profil(p: Profil):
 
 @router.post("/assistant/messages")
 def assistant(m: Message):
-    profil = {"notes": SESSION["notes"], "interets": SESSION["interets"]}
+    profil = {"age": SESSION["age"],
+              "niveau": "tronc commun : choix de la filière du lycée",
+              "notes_sur_20": SESSION["notes"],
+              "interets_sur_5": SESSION["interets"]}
     try:
         reponse = envoyer_message(m.message, SESSION["historique"], profil)
         return {"reply": reponse}
@@ -176,3 +181,76 @@ def construire_dashboard():
 @router.get("/dashboard")
 def dashboard():
     return construire_dashboard()
+
+
+def points_du_bulletin(notes):
+    """Points forts et matières à renforcer, calculés par Python."""
+    forts = sorted([m for m, v in notes.items() if v >= 14],
+                   key=lambda m: -notes[m])[:3]
+    a_renforcer = sorted([m for m, v in notes.items() if v <= 13],
+                         key=lambda m: notes[m])[:3]
+    return forts, a_renforcer
+
+
+def texte_secours_bulletin(notes, moyenne, forts, a_renforcer):
+    noms = lambda cles: ", ".join(NOMS_MATIERES.get(c, c) for c in cles)
+    lignes = [f"Ta moyenne sur les matières lues est de {moyenne}/20."]
+    if forts:
+        lignes.append(f"Tes points forts : {noms(forts)}.")
+    if a_renforcer:
+        lignes.append(f"Matières à renforcer : {noms(a_renforcer)}. "
+                      "Révise-les un peu chaque semaine, par petites séances.")
+    lignes.append("Ces résultats sont des repères, pas un jugement sur toi.")
+    return " ".join(lignes)
+
+
+def prompt_bulletin(notes, moyenne, forts, a_renforcer):
+    niveaux = analyser_niveau_notes(notes)
+    lignes_notes = "\n".join(
+        f"- {NOMS_MATIERES.get(m, m)} : {v}/20 ({niveaux[m]['niveau']})"
+        for m, v in notes.items())
+    noms = lambda cles: ", ".join(NOMS_MATIERES.get(c, c) for c in cles) or "aucun"
+    return f"""Tu aides un élève marocain de tronc commun à comprendre son bulletin.
+Tu es un assistant numérique, pas un conseiller humain.
+
+NOTES ET NIVEAUX CALCULES PAR PYTHON :
+{lignes_notes}
+
+Moyenne : {moyenne}/20
+Points forts : {noms(forts)}
+Matières à renforcer : {noms(a_renforcer)}
+
+CONSIGNES :
+- Réponds en 120 mots maximum, en phrases simples, sans titres ni listes.
+- Utilise "tu". Ne suppose pas le genre de l'élève.
+- Commence par les points forts, puis donne une méthode concrète
+  pour chaque matière à renforcer.
+- N'invente aucune note et ne modifie pas les niveaux.
+- Ne parle d'aucune filière, d'aucun établissement ni d'aucun site.
+- Ne juge pas les capacités de l'élève. Termine par une phrase positive.
+"""
+
+
+@router.post("/school-reports/analyse")
+def analyser_bulletin_avec_ia():
+    notes = SESSION["notes"]
+    if not notes:
+        raise HTTPException(status_code=422,
+                            detail="Envoie d'abord un bulletin.")
+    moyenne = round(sum(notes.values()) / len(notes), 1)
+    forts, a_renforcer = points_du_bulletin(notes)
+    try:
+        texte = appeler_ollama(prompt_bulletin(notes, moyenne, forts, a_renforcer))
+        if len(texte.strip()) < 40:
+            raise RuntimeError("Réponse vide")
+        source = "ia"
+    except Exception:
+        texte = texte_secours_bulletin(notes, moyenne, forts, a_renforcer)
+        source = "secours"
+    return {
+        "moyenne": moyenne,
+        "points_forts": [NOMS_MATIERES.get(m, m) for m in forts],
+        "a_renforcer": [NOMS_MATIERES.get(m, m) for m in a_renforcer],
+        "analyse": texte,
+        "source": source,
+    }
